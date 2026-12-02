@@ -163,7 +163,7 @@ jobs:
         uses: google-github-actions/auth@v2
         with:
           workload_identity_provider: projects/870371939888/locations/global/workloadIdentityPools/github/providers/workshop0-github
-          service_account: workshop0-deployer@ai-agent-boilerplate0.iam.gserviceaccount.com
+          service_account: zer0-deployer@ai-agent-boilerplate0.iam.gserviceaccount.com
 
       - uses: google-github-actions/setup-gcloud@v2
         with:
@@ -189,9 +189,8 @@ jobs:
       - name: Capture previous serving revision
         run: |
           set -euo pipefail
-          EXISTS="$(gcloud run services list --region "$REGION" \
-            --filter="metadata.name=${SERVICE}" --format='value(metadata.name)')"
-          if [ -z "$EXISTS" ]; then
+          # describe, not list: the deployer has rights on this service only, not project-wide.
+          if ! gcloud run services describe "$SERVICE" --region "$REGION" --format='value(metadata.name)' >/dev/null 2>&1; then
             echo "No existing service: safety net only (provision.sh pre-creates the placeholder service, so this is not expected)."
             echo "FIRST_DEPLOY=true" >> "$GITHUB_ENV"
             exit 0
