@@ -15,7 +15,7 @@ Browser ─HTTPS─▶ Cloud Run service workshop0 (project ai-agent-boilerplate
                     │  private VPC egress, TLS
                     ▼
                  Cloud SQL PostgreSQL instance ai-agent-db (shared) ─ database workshop0, user workshop0_app
-Secrets (Secret Manager): workshop0-database-url, workshop0-openrouter-api-key, workshop0-admin-key
+Secrets (Secret Manager): workshop0-database-url, workshop0-admin-key
   + Phase 11 (trainer network): workshop0-session-secret, workshop0-google-client-secret,
     workshop0-router0-api-key (network AI via router0)
 CV bucket (Phase 11): gs://ai-agent-boilerplate0-workshop0-cvs (private; uniform access, public access prevention)
@@ -27,7 +27,7 @@ One uvicorn process per container serves `/api/*` and the built frontend. Instan
 ## One-time provisioning (idempotent)
 
 ```bash
-# WORKSHOP0_ADMIN_KEY / OPENROUTER_API_KEY are read from the environment or .env (never echoed)
+# WORKSHOP0_ADMIN_KEY (and optional ROUTER0_API_KEY) are read from the environment or .env (never echoed)
 bash deploy/cloudrun/provision.sh --dry-run    # preview
 bash deploy/cloudrun/provision.sh              # prints CREATED <thing> / EXISTS <thing>; safe to re-run
 ```
@@ -145,14 +145,9 @@ gcloud scheduler jobs create http workshop0-weekly-digest --location us-central1
 
 Until all three steps are done, production serves alerts and the directory and answers 404 on the cron path. A second call in the same ISO week enqueues nothing.
 
-## Two LLM providers
+## LLM provider: router0 only
 
-| | Workshop help-desk (Phase 4) | Trainer network (Phases 11-12) |
-|---|---|---|
-| Provider | OpenRouter (`/api/v1/chat/completions`) | router0 gateway (`https://api.router0.smalltech.in/v1/chat/completions`) |
-| Used for | Participant help-desk answers | Profile drafting, opportunity drafting, shortlist ranking |
-| Secret | `workshop0-openrouter-api-key` | `workshop0-router0-api-key` |
-| Model setting | `WORKSHOP0_AI_MODEL` | `WORKSHOP0_AI_NETWORK_MODEL` / `WORKSHOP0_AI_NETWORK_FAST_MODEL` |
+All LLM calls go through the router0 gateway (`https://api.router0.smalltech.in/v1/chat/completions`) with secret `workshop0-router0-api-key`; models are set by `WORKSHOP0_AI_NETWORK_MODEL` / `WORKSHOP0_AI_NETWORK_FAST_MODEL`. Used today for profile drafting, opportunity drafting and shortlist ranking. The Phase-4 help-desk (not yet built) will use router0 too. workshop0 holds no OpenRouter, Anthropic or other provider key (the old `workshop0-openrouter-api-key` secret was deleted 2026-12).
 
 Network AI goes through `src/workshop0/ai/llm_client.py`, the only place its HTTP client is built. It is available only when `ROUTER0_BASE_URL` and `ROUTER0_API_KEY` are both set.
 
@@ -297,7 +292,7 @@ Performed once by the operator, strictly in this order; the old service keeps se
 
 1. Back up the existing database (Cloud SQL export plus a local copy) and record baseline workshop/participant/completion counts.
 2. Create user `workshop0_app` and create database `workshop0` as a copy of the existing one (template copy in a window with no live workshop), then re-own its objects to `workshop0_app`.
-3. Create secrets `workshop0-database-url`, `workshop0-openrouter-api-key`, `workshop0-admin-key`; the admin-key and OpenRouter values are copied byte-for-byte from the existing secrets so saved admin keys keep working.
+3. Create secrets `workshop0-database-url`, `workshop0-admin-key`; the admin-key value is copied byte-for-byte from the existing secrets so saved admin keys keep working.
 4. Run `bash deploy/cloudrun/provision.sh`: new resources print `CREATED`, the database, user and secrets print `EXISTS`; a second run prints no `CREATED`.
 5. Confirm WIF provider `workshop0-github` and its `workloadIdentityUser` binding for `smallTechOrg/workshop0` exist, **then** rename the GitHub repository to `workshop0` and update the local `origin`.
 6. Leave `WORKSHOP0_BASE_URL` unset until step 9; merge the Phase 9 PR to `main` so the pipeline deploys the new service `workshop0` beside the old one.

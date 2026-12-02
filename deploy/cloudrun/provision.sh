@@ -34,7 +34,7 @@ DBINIT_JOB="workshop0-dbinit"
 DBINIT_IMAGE="docker.io/library/python:3.12-slim"
 # Phase 11: private CV bucket (architecture.md §CV storage).
 CV_BUCKET="${CV_BUCKET:-${PROJECT_ID}-workshop0-cvs}"
-SECRETS=(workshop0-database-url workshop0-openrouter-api-key workshop0-admin-key
+SECRETS=(workshop0-database-url workshop0-admin-key
          workshop0-session-secret workshop0-google-client-secret
          workshop0-router0-api-key
          workshop0-smtp-password workshop0-cron-key)
@@ -208,7 +208,6 @@ put_secret() { # name, value-producing function
   fi
 }
 val_dburl()  { make_url "$PW"; }
-val_openrouter() { source_value OPENROUTER_API_KEY; }
 val_adminkey()   { source_value WORKSHOP0_ADMIN_KEY; }
 val_session()    { openssl rand -hex 32; }   # generated; goes straight into the pipe
 val_google()     { source_value WORKSHOP0_GOOGLE_CLIENT_SECRET; }
@@ -226,14 +225,10 @@ put_optional_secret() { # name, source-env-key, value-producing function
 }
 
 # Pre-flight: refuse before creating anything half-way if a needed source value is missing.
-if ! secret_exists workshop0-openrouter-api-key || [ "$ROTATE" = "workshop0-openrouter-api-key" ]; then
-  have_source OPENROUTER_API_KEY || die "OPENROUTER_API_KEY not in the environment or .env"
-fi
 if ! secret_exists workshop0-admin-key || [ "$ROTATE" = "workshop0-admin-key" ]; then
   have_source WORKSHOP0_ADMIN_KEY || die "WORKSHOP0_ADMIN_KEY not in the environment or .env"
 fi
 put_secret workshop0-database-url val_dburl
-put_secret workshop0-openrouter-api-key val_openrouter
 put_secret workshop0-admin-key val_adminkey
 put_secret workshop0-session-secret val_session
 put_optional_secret workshop0-google-client-secret WORKSHOP0_GOOGLE_CLIENT_SECRET val_google

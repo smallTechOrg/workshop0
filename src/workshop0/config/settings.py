@@ -36,8 +36,6 @@ class Settings(BaseSettings):
     workshop0_admin_key: str = Field(default="")
     workshop0_base_url: str = Field(default="")
     workshop0_log_level: str = Field(default="INFO")
-    openrouter_api_key: str = Field(default="")
-    workshop0_ai_model: str = Field(default="anthropic/claude-sonnet-4-6")
     workshop0_ai_confidence: float = Field(default=0.75)
 
     # Phase 11 — network identity (validation lives in auth/startup.py).

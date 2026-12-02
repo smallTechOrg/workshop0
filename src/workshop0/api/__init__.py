@@ -193,7 +193,6 @@ def create_app() -> FastAPI:
         "app.startup",
         version=__version__,
         admin_key_present=bool(settings.resolved_admin_key),
-        openrouter_key_present=bool(settings.openrouter_api_key),
         router0_key_present=bool(settings.router0_api_key.strip()),
         router0_base_url=settings.router0_base_url.strip(),
         network_ai_provider=llm_client.provider(),

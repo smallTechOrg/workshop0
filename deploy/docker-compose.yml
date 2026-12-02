@@ -13,7 +13,7 @@ services:
       dockerfile: deploy/Dockerfile
     image: workshop0:latest
     restart: unless-stopped
-    # Secrets/config (WORKSHOP0_ADMIN_KEY, OPENROUTER_API_KEY, optional
+    # Secrets/config (WORKSHOP0_ADMIN_KEY, optional ROUTER0_API_KEY/ROUTER0_BASE_URL,
     # WORKSHOP0_BASE_URL ...) come from the repo-root .env.
     env_file:
       - path: ../.env

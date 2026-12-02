@@ -181,7 +181,7 @@ gcloud run jobs "$JOB_VERB" "$JOB" --region "$REGION" "${G[@]}" \
   --max-retries 0 --task-timeout 1800 --cpu 1 --memory 1Gi \
   --command sh --args=-c --args="$JOB_CMD" \
   --set-env-vars "WORKSHOP0_MIGRATE_ON_BOOT=0,IMPORT_FILE=${FILE_NAME},IMPORT_DB=${DB},IMPORT_REPLACE=${REPLACE},IMPORT_DROP_AFTER=${DROP_AFTER},DBADMIN_B64=${DBADMIN_B64}" \
-  --set-secrets "DATABASE_URL=workshop0-database-url:latest,OPENROUTER_API_KEY=workshop0-openrouter-api-key:latest,WORKSHOP0_ADMIN_KEY=workshop0-admin-key:latest" \
+  --set-secrets "DATABASE_URL=workshop0-database-url:latest,WORKSHOP0_ADMIN_KEY=workshop0-admin-key:latest" \
   --add-volume "name=import,type=cloud-storage,bucket=${BUCKET},readonly=true" \
   --add-volume-mount "volume=import,mount-path=/import" >/dev/null
 JOB_CREATED=1

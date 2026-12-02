@@ -118,9 +118,9 @@ jobs:
           if grep -rn --include='*.py' 'httpx.Client(' src/workshop0/ai | grep -v '^src/workshop0/ai/llm_client.py:'; then
             echo "httpx.Client( constructed outside src/workshop0/ai/llm_client.py" >&2; exit 1
           fi
-          # Network AI never uses OPENROUTER_API_KEY.
-          if grep -il openrouter src/workshop0/ai/{llm_client,pricing,usage,profile_draft,opportunity_draft,shortlist_rank}.py; then
-            echo "network AI modules reference OpenRouter" >&2; exit 1
+          # router0 is the only LLM provider: no OpenRouter anywhere in src/.
+          if grep -rni openrouter src; then
+            echo "src/ references OpenRouter (router0 is the only LLM provider)" >&2; exit 1
           fi
       - name: Stop the OIDC test issuer
         if: always()
