@@ -19,7 +19,7 @@ from tests.fixtures.network_pool import make_listing, make_profile, seed_pool, s
 @pytest.fixture
 def real_ai():
     if not llm_client.is_available():
-        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
+        pytest.skip("network AI needs ROUTER0_BASE_URL and ROUTER0_API_KEY for real-gateway tests")
     llm_client.reset_client()
     yield
     llm_client.reset_client()
@@ -71,7 +71,7 @@ def test_second_run_keeps_a_new_run_id_and_old_rows(real_ai):
 # --------------------------------------------------------------------------- keyless / failure fallback
 
 
-@pytest.mark.parametrize("which", ["key", "workspace"])
+@pytest.mark.parametrize("which", ["key", "base_url"])
 def test_keyless_ranks_by_rules_in_exact_rule_order_with_no_usage(network_ai_disabled, which):
     network_ai_disabled(which=which)
     with create_db_session() as session:

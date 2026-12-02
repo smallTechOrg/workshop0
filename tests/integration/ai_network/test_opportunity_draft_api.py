@@ -1,7 +1,7 @@
 """POST/GET /api/admin/opportunity-draft* (spec/api.md §Phase 11b, agent.md §Testing — Endpoint).
 
 Real `claude-sonnet-5-5` via the admin API for the happy paths; validation, auth, rate limit and
-keyless behaviour on the real PostgreSQL DB. Real-key tests skip only when the key/workspace id
+keyless behaviour on the real PostgreSQL DB. Real-key tests skip only when the router0 key/base URL
 are genuinely absent (the phase gate asserts presence first).
 """
 
@@ -11,11 +11,11 @@ import json
 from decimal import Decimal
 from pathlib import Path
 
-import httpx2
+import httpx
 import pytest
 from sqlalchemy import func, select
 
-from src.workshop0.ai import anthropic_client, llm_client
+from src.workshop0.ai import llm_client
 from src.workshop0.config.settings import get_settings
 from src.workshop0.db.models import AiUsage, Opportunity, Partner
 from src.workshop0.db.session import create_db_session
@@ -35,10 +35,10 @@ DRAFT_KEYS = {
 @pytest.fixture
 def real_ai():
     if not llm_client.is_available():
-        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
-    anthropic_client.reset_client()
+        pytest.skip("network AI needs ROUTER0_BASE_URL and ROUTER0_API_KEY for real-gateway tests")
+    llm_client.reset_client()
     yield
-    anthropic_client.reset_client()
+    llm_client.reset_client()
 
 
 def _usage() -> list[AiUsage]:
@@ -94,16 +94,16 @@ def test_missing_text_and_unknown_opportunity_are_validation_errors(client, admi
     assert _usage() == []
 
 
-def test_rate_limit_429_with_retry_after_and_no_anthropic_request(client, admin_headers, monkeypatch):
-    requests: list[httpx2.Request] = []
+def test_rate_limit_429_with_retry_after_and_no_router0_request(client, admin_headers, monkeypatch):
+    requests: list[httpx.Request] = []
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx2.Response(500)
+        return httpx.Response(500)
 
-    settings = get_settings().model_copy(update={"anthropic_api_key": "k-test", "anthropic_workspace_id": "w-test"})
-    mock = anthropic_client.build_client(settings, http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
-    monkeypatch.setattr(anthropic_client, "get_client", lambda: mock)
+    settings = get_settings().model_copy(update={"router0_api_key": "k-test", "router0_base_url": "https://router0.test"})
+    mock = llm_client.build_client(settings, transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(llm_client, "get_client", lambda: mock)
     with create_db_session() as session:
         for _ in range(60):
             ratelimit.hit(session, "opportunity_draft", 60, 3600)
@@ -117,20 +117,20 @@ def test_rate_limit_429_with_retry_after_and_no_anthropic_request(client, admin_
 # --------------------------------------------------------------------------- keyless
 
 
-@pytest.mark.parametrize("which", ["key", "workspace"])
+@pytest.mark.parametrize("which", ["key", "base_url"])
 def test_keyless_config_unavailable_post_503_no_request_and_listing_flow_intact(
     client, admin_headers, network_ai_disabled, monkeypatch, create_opportunity, which
 ):
     network_ai_disabled(which=which)
-    requests: list[httpx2.Request] = []
+    requests: list[httpx.Request] = []
 
-    def handler(request: httpx2.Request) -> httpx2.Response:
+    def handler(request: httpx.Request) -> httpx.Response:
         requests.append(request)
-        return httpx2.Response(500)
+        return httpx.Response(500)
 
-    settings = get_settings().model_copy(update={"anthropic_api_key": "k-test", "anthropic_workspace_id": "w-test"})
-    mock = anthropic_client.build_client(settings, http_client=httpx2.Client(transport=httpx2.MockTransport(handler)))
-    monkeypatch.setattr(anthropic_client, "get_client", lambda: mock)
+    settings = get_settings().model_copy(update={"router0_api_key": "k-test", "router0_base_url": "https://router0.test"})
+    mock = llm_client.build_client(settings, transport=httpx.MockTransport(handler))
+    monkeypatch.setattr(llm_client, "get_client", lambda: mock)
 
     config = client.get(f"{URL}/config", headers=admin_headers)
     assert config.status_code == 200

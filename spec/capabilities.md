@@ -192,7 +192,7 @@ Admins create, edit, publish and close listings; listings auto-expire at their d
   4. **Nothing is saved or published by drafting.** The admin still clicks Save draft / Publish.
   5. A small cost line under the box reads "Drafted with claude-sonnet-5-5 · $0.0042". This is an admin surface, so naming AI and showing cost is allowed. Spend also appears in the Network AI spend card.
   6. If typed input would be overwritten, a confirm asks first.
-- **Not configured:** when drafting is unavailable (no Anthropic key, or no workspace id), the box shows a neutral **"AI drafting not configured"** state with the Draft button disabled. The rest of the editor works exactly as before.
+- **Not configured:** when drafting is unavailable (no router0 key, or no router0 base URL), the box shows a neutral **"AI drafting not configured"** state with the Draft button disabled. The rest of the editor works exactly as before.
 - **Failure:** a failed draft shows "Drafting failed — fill the form by hand or try again", and nothing typed is lost.
 
 **Success criteria (11b):**

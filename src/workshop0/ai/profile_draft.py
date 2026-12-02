@@ -1,6 +1,6 @@
 """Profile drafter: CV text -> guarded ProfileInput pre-fill (spec/agent.md §Profile drafter).
 
-Deterministic preparation -> one JSON-output LLM call (`llm_client.call_json`: router0 or Anthropic, no
+Deterministic preparation -> one JSON-output LLM call (`llm_client.call_json` via router0, no
 tools) -> deterministic guardrails. The draft is
 only a pre-fill the person reviews (Human-in-the-Loop); every failure degrades to an empty form.
 

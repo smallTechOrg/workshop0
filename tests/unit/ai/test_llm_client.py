@@ -1,4 +1,4 @@
-"""router0 provider + provider selection, no network (spec/agent.md §Testing — router0).
+"""Network-AI client (router0), no network (spec/agent.md §Testing — router0).
 
 Every router0 request goes through an in-process `httpx.MockTransport` that replays canned
 OpenAI-style chat completions. Credentials are FAKE values set on the live settings instance,
@@ -13,7 +13,7 @@ from decimal import Decimal
 import httpx
 import pytest
 
-from src.workshop0.ai import anthropic_client, llm_client
+from src.workshop0.ai import llm_client
 from src.workshop0.ai.llm_client import LLMError, LLMResult, LLMUnavailable
 from src.workshop0.config.settings import Settings, get_settings
 
@@ -60,12 +60,10 @@ class Recorder:
 
 @pytest.fixture
 def router0(monkeypatch):
-    """Fake router0 credentials (and no Anthropic ones), no backoff sleeps."""
+    """Fake router0 credentials, no backoff sleeps."""
     settings = get_settings()
     monkeypatch.setattr(settings, "router0_api_key", FAKE_KEY)
     monkeypatch.setattr(settings, "router0_base_url", FAKE_BASE + "/")
-    monkeypatch.setattr(settings, "anthropic_api_key", "")
-    monkeypatch.setattr(settings, "anthropic_workspace_id", "")
     monkeypatch.setattr(llm_client.time, "sleep", lambda _s: None)
     llm_client.reset_client()
     yield settings
@@ -284,33 +282,19 @@ def test_error_never_contains_the_key(mock_router0):
     assert FAKE_KEY not in f"{excinfo.value!s} {excinfo.value!r} {excinfo.value.cause}"
 
 
-# ------------------------------------------------------------------ provider selection
-
-
-def test_router0_wins_when_both_providers_are_configured(mock_router0, monkeypatch):
-    recorder = mock_router0(Recorder((200, GOOD)))
-    monkeypatch.setattr(get_settings(), "anthropic_api_key", "sk-ant-unit")
-    monkeypatch.setattr(get_settings(), "anthropic_workspace_id", "wrkspc_unit")
-    monkeypatch.setattr(anthropic_client, "call_json", lambda **_: pytest.fail("Anthropic must not be called"))
-
-    assert llm_client.provider() == "router0"
-    assert _call().content == {"word": "hello", "number": 3}
-    assert len(recorder.requests) == 1
+# ------------------------------------------------------------------ availability
 
 
 @pytest.mark.parametrize("blank", ["router0_api_key", "router0_base_url"])
-def test_half_configured_router0_falls_back_to_anthropic(router0, monkeypatch, blank):
-    monkeypatch.setattr(router0, blank, "  ")
-    monkeypatch.setattr(router0, "anthropic_api_key", "sk-ant-unit")
-    monkeypatch.setattr(router0, "anthropic_workspace_id", "wrkspc_unit")
-    monkeypatch.setattr(llm_client, "get_client", lambda: pytest.fail("router0 must not be called"))
-    calls: list[dict] = []
-    sentinel = LLMResult({"word": "a", "number": 1}, 1, 1, Decimal("0"), 1, MODEL)
-    monkeypatch.setattr(anthropic_client, "call_json", lambda **kw: calls.append(kw) or sentinel)
+def test_half_configured_router0_is_unavailable_with_zero_requests(mock_router0, monkeypatch, blank):
+    recorder = mock_router0(Recorder((200, GOOD)))
+    monkeypatch.setattr(get_settings(), blank, "  ")
 
-    assert llm_client.provider() == "anthropic"
-    assert _call() is sentinel
-    assert calls[0]["model"] == MODEL and calls[0]["tool_name"] == TOOL
+    assert llm_client.provider() is None
+    assert llm_client.is_available() is False
+    with pytest.raises(LLMUnavailable):
+        _call()
+    assert recorder.requests == []
 
 
 def test_nothing_configured_is_unavailable_with_zero_requests(mock_router0, monkeypatch):
@@ -324,12 +308,8 @@ def test_nothing_configured_is_unavailable_with_zero_requests(mock_router0, monk
     assert recorder.requests == []
 
 
-def test_router0_call_json_refuses_without_router0_config(router0, monkeypatch):
-    monkeypatch.setattr(router0, "router0_base_url", "")
-    with pytest.raises(LLMUnavailable):
-        llm_client.router0_call_json(
-            system="s", user="u", tool_name=TOOL, input_schema=SCHEMA, model=MODEL, max_tokens=8, timeout_s=1
-        )
+def test_configured_router0_is_the_provider(router0):
+    assert llm_client.provider() == "router0" and llm_client.is_available() is True
 
 
 def test_get_client_is_cached_and_rebuilt_when_credentials_change(router0, monkeypatch):
@@ -342,7 +322,10 @@ def test_get_client_is_cached_and_rebuilt_when_credentials_change(router0, monke
     assert llm_client.get_client() is not second
 
 
-def test_router0_settings_default_off():
+def test_settings_defaults():
     fields = Settings.model_fields
     assert fields["router0_base_url"].default == ""
     assert fields["router0_api_key"].default == ""
+    assert fields["workshop0_ai_network_model"].default == "claude-sonnet-5-5"
+    assert fields["workshop0_ai_network_fast_model"].default == "claude-haiku-5-5"
+    assert "anthropic_api_key" not in fields and "anthropic_workspace_id" not in fields

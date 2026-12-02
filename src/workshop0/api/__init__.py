@@ -189,15 +189,11 @@ def create_app() -> FastAPI:
     if frontend_mounted:
         app.mount("/app", StaticFiles(directory=FRONTEND_OUT_DIR, html=True), name="app")
 
-    anthropic_key_present = bool(settings.anthropic_api_key.strip())
-    anthropic_workspace_present = bool(settings.anthropic_workspace_id.strip())
     log.info(
         "app.startup",
         version=__version__,
         admin_key_present=bool(settings.resolved_admin_key),
         openrouter_key_present=bool(settings.openrouter_api_key),
-        anthropic_key_present=anthropic_key_present,
-        anthropic_workspace_present=anthropic_workspace_present,
         router0_key_present=bool(settings.router0_api_key.strip()),
         router0_base_url=settings.router0_base_url.strip(),
         network_ai_provider=llm_client.provider(),
@@ -207,8 +203,4 @@ def create_app() -> FastAPI:
     if bool(settings.router0_api_key.strip()) != bool(settings.router0_base_url.strip()):
         # Half-configured router0: it is not used (agent.md §Provider). Logged once per app build.
         log.warning("ai.router0_misconfigured", reason="router0_base_url_and_key_required")
-    if anthropic_key_present and not anthropic_workspace_present:
-        # Key without workspace id: every request would 400, so network AI is treated as
-        # unavailable (agent.md §Provider). Logged once per app build.
-        log.warning("ai.network_misconfigured", reason="workspace_id_missing")
     return app

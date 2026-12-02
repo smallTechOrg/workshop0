@@ -6,18 +6,16 @@ name: Deploy (Cloud Run)
 #             no-traffic candidate revision, health-check it, route traffic to LATEST,
 #             health-check again; on any failure restore the previous revision.
 # No GCP keys are stored anywhere; the only GitHub secrets are the optional
-# OPENROUTER_API_KEY / ROUTER0_API_KEY / ANTHROPIC_API_KEY / ANTHROPIC_WORKSPACE_ID used by the
+# OPENROUTER_API_KEY / ROUTER0_API_KEY used by the
 # guarded real-key tests (absent => those tests skip; the local gate forbids that).
 #
 # Runtime secrets (Secret Manager, created only by deploy/cloudrun/provision.sh):
 #   always:   workshop0-database-url, workshop0-openrouter-api-key, workshop0-admin-key
-#   optional: workshop0-session-secret, workshop0-google-client-secret, and the network-AI
-#             provider: workshop0-router0-api-key (router0 gateway; also sets
+#   optional: workshop0-session-secret, workshop0-google-client-secret, and
+#             workshop0-router0-api-key (network AI via router0; also sets
 #             ROUTER0_BASE_URL from vars.WORKSHOP0_ROUTER0_BASE_URL, default
-#             https://api.router0.smalltech.in) or, only when that has no enabled version,
-#             the Anthropic PAIR workshop0-anthropic-api-key + workshop0-anthropic-workspace-id.
-#             Each optional secret is mapped only if it has an ENABLED version; the
-#             Anthropic pair is mapped only when BOTH do. A missing optional secret
+#             https://api.router0.smalltech.in).
+#             Each optional secret is mapped only if it has an ENABLED version. A missing optional secret
 #             never breaks a deploy: the feature stays in its labelled
 #             "not configured" state.
 #
@@ -86,8 +84,6 @@ jobs:
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       ROUTER0_API_KEY: ${{ secrets.ROUTER0_API_KEY }}
       ROUTER0_BASE_URL: ${{ secrets.ROUTER0_API_KEY != '' && 'https://api.router0.smalltech.in' || '' }}
-      ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-      ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
       # Phase-11 gate env (test values only; the session secret is generated per run).
       WORKSHOP0_GOOGLE_CLIENT_ID: test-client
       WORKSHOP0_GOOGLE_CLIENT_SECRET: test-secret
@@ -107,8 +103,8 @@ jobs:
           SECRET="$(openssl rand -hex 32)"
           echo "::add-mask::${SECRET}"
           echo "WORKSHOP0_SESSION_SECRET=${SECRET}" >> "$GITHUB_ENV"
-          if [ -z "${ANTHROPIC_API_KEY:-}" ] || [ -z "${ANTHROPIC_WORKSPACE_ID:-}" ]; then
-            echo "::warning::ANTHROPIC_API_KEY and/or ANTHROPIC_WORKSPACE_ID secret not set: real-key network AI tests will skip."
+          if [ -z "${ROUTER0_API_KEY:-}" ]; then
+            echo "::warning::ROUTER0_API_KEY secret not set: real-key network AI tests will skip."
           fi
       - name: Start the local OIDC test issuer (:8099)
         run: |
@@ -244,27 +240,14 @@ jobs:
             echo "workshop0-google-client-secret: absent (sign-in stays 'not configured')"
           fi
 
-          # Network AI provider (agent.md §Provider). router0 wins when workshop0-router0-api-key
-          # has an enabled version: ROUTER0_API_KEY is mapped, ROUTER0_BASE_URL is set, and the
-          # Anthropic pair is NOT mapped. Otherwise the Anthropic fallback below applies.
+          # Network AI (agent.md §Provider): router0 only, when its key has an enabled version.
           if has_enabled workshop0-router0-api-key; then
             SECRETS="${SECRETS},ROUTER0_API_KEY=workshop0-router0-api-key:latest"
             echo "ROUTER0_ENABLED=true" >> "$GITHUB_ENV"
-            echo "Network AI: router0 (${ROUTER0_BASE_URL}); Anthropic pair not mapped"
+            echo "Network AI: router0 (${ROUTER0_BASE_URL})"
           else
             echo "ROUTER0_ENABLED=false" >> "$GITHUB_ENV"
-            echo "workshop0-router0-api-key has no enabled version: router0 off, Anthropic fallback"
-            # The Anthropic key is not workspace-scoped: it is useless (HTTP 400) without
-            # the workspace id, so the two are mapped as a pair or not at all.
-            AK=false; AW=false
-            if has_enabled workshop0-anthropic-api-key; then AK=true; fi
-            if has_enabled workshop0-anthropic-workspace-id; then AW=true; fi
-            if [ "$AK" = "true" ] && [ "$AW" = "true" ]; then
-              SECRETS="${SECRETS},ANTHROPIC_API_KEY=workshop0-anthropic-api-key:latest,ANTHROPIC_WORKSPACE_ID=workshop0-anthropic-workspace-id:latest"
-              echo "Anthropic pair: mapped"
-            else
-              echo "::warning::Neither router0 nor the Anthropic pair is configured (api-key enabled=${AK}, workspace-id enabled=${AW}): network AI drafting stays 'skipped'."
-            fi
+            echo "::warning::workshop0-router0-api-key has no enabled version: network AI drafting stays 'skipped'."
           fi
 
           # Phase 12 email: map the SMTP password only when it has an enabled version AND a

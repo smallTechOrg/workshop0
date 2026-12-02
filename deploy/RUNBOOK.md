@@ -17,7 +17,7 @@ Browser ─HTTPS─▶ Cloud Run service workshop0 (project ai-agent-boilerplate
                  Cloud SQL PostgreSQL instance ai-agent-db (shared) ─ database workshop0, user workshop0_app
 Secrets (Secret Manager): workshop0-database-url, workshop0-openrouter-api-key, workshop0-admin-key
   + Phase 11 (trainer network): workshop0-session-secret, workshop0-google-client-secret,
-    workshop0-anthropic-api-key, workshop0-anthropic-workspace-id
+    workshop0-router0-api-key (network AI via router0)
 CV bucket (Phase 11): gs://ai-agent-boilerplate0-workshop0-cvs (private; uniform access, public access prevention)
 Public URL: https://workshop0.smalltech.in (domain mapping -> ghs.googlehosted.com) and the *.run.app URL
 ```
@@ -42,7 +42,7 @@ Phase 11 adds secrets that only the operator can supply. Never paste or echo the
 
 ```bash
 set -a; . ./.env; set +a
-# provides WORKSHOP0_GOOGLE_CLIENT_SECRET, ANTHROPIC_API_KEY, ANTHROPIC_WORKSPACE_ID
+# provides WORKSHOP0_GOOGLE_CLIENT_SECRET, ROUTER0_API_KEY
 ```
 
 2. Preview, then run for real:
@@ -52,12 +52,12 @@ bash deploy/cloudrun/provision.sh --dry-run
 bash deploy/cloudrun/provision.sh
 ```
 
-It creates the private CV bucket `gs://ai-agent-boilerplate0-workshop0-cvs` (uniform access, public access prevention, runtime IAM for objects and V4 signed URLs) and the secrets `workshop0-session-secret` (generated), `workshop0-google-client-secret`, `workshop0-anthropic-api-key` and `workshop0-anthropic-workspace-id`, each with runtime `secretAccessor` and deployer `viewer` IAM. **SKIPPED rule:** if an operator-supplied value is absent from the environment, the script prints `SKIPPED secret <name> (set <KEY> and re-run)` instead of failing, and skips that secret's IAM. Export the value and re-run; the script is idempotent and never overwrites an existing secret.
+It creates the private CV bucket `gs://ai-agent-boilerplate0-workshop0-cvs` (uniform access, public access prevention, runtime IAM for objects and V4 signed URLs) and the secrets `workshop0-session-secret` (generated), `workshop0-google-client-secret` and `workshop0-router0-api-key`, each with runtime `secretAccessor` and deployer `viewer` IAM. **SKIPPED rule:** if an operator-supplied value is absent from the environment, the script prints `SKIPPED secret <name> (set <KEY> and re-run)` instead of failing, and skips that secret's IAM. Export the value and re-run; the script is idempotent and never overwrites an existing secret.
 
 3. Rotate one secret (adds a new version; the old one stays until you disable it):
 
 ```bash
-bash deploy/cloudrun/provision.sh --rotate workshop0-anthropic-api-key
+bash deploy/cloudrun/provision.sh --rotate workshop0-router0-api-key
 ```
 
 4. Set the GitHub variables the deploy workflow reads (not secrets):
@@ -67,13 +67,13 @@ gh variable set WORKSHOP0_GOOGLE_CLIENT_ID --body "<google oauth client id>"
 gh variable set WORKSHOP0_ADMIN_EMAILS --body "<comma-separated admin emails>"
 ```
 
-5. Deploy. The workflow maps each optional secret only when it has an enabled version, and maps the two Anthropic secrets **as a pair, only when both** have enabled versions (otherwise it warns and network AI drafting stays "skipped"):
+5. Deploy. The workflow maps each optional secret only when it has an enabled version; `workshop0-router0-api-key` also sets `ROUTER0_BASE_URL` (otherwise it warns and network AI drafting stays "skipped"):
 
 ```bash
 gh workflow run deploy-cloudrun.yml --ref main
 ```
 
-6. Verify: in the Cloud Run logs, the `app.startup` line must show `network_ai_provider` = `router0` (or, on the fallback, `anthropic` with `anthropic_key_present=true` and `anthropic_workspace_present=true`). An `ai.network_misconfigured` warning means the key is set without the workspace id. Then sign in to the admin area with a Google account listed in `WORKSHOP0_ADMIN_EMAILS`.
+6. Verify: in the Cloud Run logs, the `app.startup` line must show `network_ai_provider` = `router0`. An `ai.router0_misconfigured` warning means only one of `ROUTER0_BASE_URL` / `ROUTER0_API_KEY` is set. Then sign in to the admin area with a Google account listed in `WORKSHOP0_ADMIN_EMAILS`.
 
 > Phase 11b: placeholder, nothing to provision yet.
 
@@ -149,28 +149,24 @@ Until all three steps are done, production serves alerts and the directory and a
 
 | | Workshop help-desk (Phase 4) | Trainer network (Phases 11-12) |
 |---|---|---|
-| Provider | OpenRouter (`/api/v1/chat/completions`) | router0 gateway (`https://api.router0.smalltech.in/v1/chat/completions`); Anthropic Messages API direct only as a fallback while router0 has no token |
+| Provider | OpenRouter (`/api/v1/chat/completions`) | router0 gateway (`https://api.router0.smalltech.in/v1/chat/completions`) |
 | Used for | Participant help-desk answers | Profile drafting, opportunity drafting, shortlist ranking |
-| Secret | `workshop0-openrouter-api-key` | `workshop0-router0-api-key` (fallback: `workshop0-anthropic-api-key` + `workshop0-anthropic-workspace-id`) |
+| Secret | `workshop0-openrouter-api-key` | `workshop0-router0-api-key` |
 | Model setting | `WORKSHOP0_AI_MODEL` | `WORKSHOP0_AI_NETWORK_MODEL` / `WORKSHOP0_AI_NETWORK_FAST_MODEL` |
 
-Network AI goes through `src/workshop0/ai/llm_client.py`, which uses router0 when `ROUTER0_BASE_URL` and `ROUTER0_API_KEY` are set and otherwise falls back to the Anthropic client, constructed in exactly one place, `src/workshop0/ai/anthropic_client.py`. The key is not workspace-scoped, so every request must carry the header `anthropic-workspace-id` (set once as a default header at construction). Without it the API returns HTTP 400, which is why a key without a workspace id is treated as unavailable.
+Network AI goes through `src/workshop0/ai/llm_client.py`, the only place its HTTP client is built. It is available only when `ROUTER0_BASE_URL` and `ROUTER0_API_KEY` are both set.
 
-## Switching network AI to router0 (operator handoff)
+## router0 service token
 
-The code and deploy are ready; production stays on the Anthropic fallback until the router0 token exists. A router0 service token can only be created by a person: in a DM with Zer0 ("create a router0 service token named workshop0"), or on the router0 dashboard (https://router0.smalltech.in, Service tokens). Then, from any directory:
+The token is a router0 service token (`r0-sk-…`, token name `workshop0-2026-12`) in `workshop0-router0-api-key`, with `secretAccessor` for `workshop0-run` only and `viewer` (metadata, no values) for `workshop0-deployer`, which the deploy needs to see whether it has an enabled version. Only a person can create one: in a DM with Zer0, or on the router0 dashboard (https://router0.smalltech.in, Service tokens). To rotate, from any directory:
 
 ```bash
-# 1. store the token (paste it into the prompt; it is never echoed or put on the command line)
+# paste the new token into the prompt; it is never echoed or put on the command line
 read -rs T && printf '%s' "$T" | gcloud secrets versions add workshop0-router0-api-key --data-file=- --project ai-agent-boilerplate0; unset T
-# 2. redeploy: the workflow maps ROUTER0_API_KEY, sets ROUTER0_BASE_URL=https://api.router0.smalltech.in and stops mapping the Anthropic pair
 gh workflow run deploy-cloudrun.yml --repo smallTechOrg/workshop0 --ref main
 ```
 
-3. Verify: the `app.startup` log shows `network_ai_provider: "router0"`. Make one real call (admin **+ New opportunity** → paste a post → **Draft**); the `ai.opportunity_draft` log line and router0's request log (token `workshop0`) both show it.
-4. Retire Anthropic: disable (do not delete) the enabled versions of `workshop0-anthropic-api-key` and `workshop0-anthropic-workspace-id` (`gcloud secrets versions disable <n> --secret <name>`), then remove the fallback code in a follow-up.
-
-The secret `workshop0-router0-api-key` already exists (created empty), with `secretAccessor` for `workshop0-run` only and `viewer` (metadata, no values) for `workshop0-deployer`, which the deploy needs to see whether it has an enabled version.
+Then make one real call (admin **+ New opportunity** → paste a post → **Draft**): the `ai.opportunity_draft` log line and router0's request log for the token both show it. Disable the old secret version and revoke the old token in router0. The old Anthropic secrets `workshop0-anthropic-api-key` / `workshop0-anthropic-workspace-id` have only disabled versions and are no longer read.
 
 ## Confirming model pricing
 

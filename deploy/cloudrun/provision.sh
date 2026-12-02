@@ -6,7 +6,7 @@
 # Run from the repo root as an operator authenticated to gcloud (and gh, optional).
 # Prints `CREATED <what>` for every resource it creates, `EXISTS <what>` for every
 # pre-existing one, and `SKIPPED <what>` for an optional resource whose value is absent
-# (Google client secret, Anthropic key/workspace id: export them or put them in .env and
+# (Google client secret, router0 service token: export them or put them in .env and
 # re-run). Touches only workshop0-prefixed resources. Secret values are piped via stdin
 # (never argv) and never printed. Exits non-zero on any failure.
 set -euo pipefail
@@ -37,7 +37,6 @@ CV_BUCKET="${CV_BUCKET:-${PROJECT_ID}-workshop0-cvs}"
 SECRETS=(workshop0-database-url workshop0-openrouter-api-key workshop0-admin-key
          workshop0-session-secret workshop0-google-client-secret
          workshop0-router0-api-key
-         workshop0-anthropic-api-key workshop0-anthropic-workspace-id
          workshop0-smtp-password workshop0-cron-key)
 
 DRY=0
@@ -214,8 +213,6 @@ val_adminkey()   { source_value WORKSHOP0_ADMIN_KEY; }
 val_session()    { openssl rand -hex 32; }   # generated; goes straight into the pipe
 val_google()     { source_value WORKSHOP0_GOOGLE_CLIENT_SECRET; }
 val_router0_key()         { source_value ROUTER0_API_KEY; }
-val_anthropic_key()       { source_value ANTHROPIC_API_KEY; }
-val_anthropic_workspace() { source_value ANTHROPIC_WORKSPACE_ID; }
 val_smtp_password()       { source_value WORKSHOP0_SMTP_PASSWORD; }
 val_cron_key()            { source_value WORKSHOP0_CRON_KEY; }   # operator-chosen, never generated
 
@@ -241,8 +238,6 @@ put_secret workshop0-admin-key val_adminkey
 put_secret workshop0-session-secret val_session
 put_optional_secret workshop0-google-client-secret WORKSHOP0_GOOGLE_CLIENT_SECRET val_google
 put_optional_secret workshop0-router0-api-key ROUTER0_API_KEY val_router0_key
-put_optional_secret workshop0-anthropic-api-key ANTHROPIC_API_KEY val_anthropic_key
-put_optional_secret workshop0-anthropic-workspace-id ANTHROPIC_WORKSPACE_ID val_anthropic_workspace
 put_optional_secret workshop0-smtp-password WORKSHOP0_SMTP_PASSWORD val_smtp_password
 put_optional_secret workshop0-cron-key WORKSHOP0_CRON_KEY val_cron_key
 PW=""
@@ -260,8 +255,6 @@ optional_secret_key() {
   case "$1" in
     workshop0-google-client-secret)   echo WORKSHOP0_GOOGLE_CLIENT_SECRET ;;
     workshop0-router0-api-key)        echo ROUTER0_API_KEY ;;
-    workshop0-anthropic-api-key)      echo ANTHROPIC_API_KEY ;;
-    workshop0-anthropic-workspace-id) echo ANTHROPIC_WORKSPACE_ID ;;
     workshop0-smtp-password)          echo WORKSHOP0_SMTP_PASSWORD ;;
     workshop0-cron-key)               echo WORKSHOP0_CRON_KEY ;;
     *) echo "" ;;

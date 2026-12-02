@@ -1,8 +1,8 @@
 """The three drafter fixtures (+ the prompt-injection CV) through the REAL endpoint:
-upload/paste → poll GET /api/me/cv/draft → draft, against the real Anthropic API with the key
-and workspace id from `.env` (agent.md §Testing). Then the draft is reviewed into a profile.
+upload/paste → poll GET /api/me/cv/draft → draft, against the real router0 gateway with the key
+and base URL from `.env` (agent.md §Testing). Then the draft is reviewed into a profile.
 
-Skips only when ANTHROPIC_API_KEY / ANTHROPIC_WORKSPACE_ID are genuinely absent; the phase
+Skips only when ROUTER0_BASE_URL / ROUTER0_API_KEY are genuinely absent; the phase
 gate asserts both are present first, so a skip can never pass the gate."""
 
 from __future__ import annotations
@@ -25,7 +25,7 @@ RATE_WORDS = re.compile(r"(₹|\bINR\b|\bUSD\b|\$\s?\d|per (hour|day)|/hr\b|day 
 @pytest.fixture(autouse=True)
 def _real_keys():
     if not llm_client.is_available():
-        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
+        pytest.skip("network AI needs ROUTER0_BASE_URL and ROUTER0_API_KEY for real-gateway tests")
 
 
 # (fixture globs, how it is sent, the expected slugs — at least two must be drafted)
