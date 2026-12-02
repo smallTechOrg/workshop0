@@ -11,8 +11,9 @@ name: CI
 #   - throwaway sign-in settings (test client id/secret, a per-run generated
 #     session secret, admin allowlist, local blob store). None of these are real
 #     credentials; the session secret is generated per run and masked.
-#   - ANTHROPIC_API_KEY / ANTHROPIC_WORKSPACE_ID come from GitHub secrets when
-#     present. When either is absent the real-key tests take their guarded
+#   - Network AI: ROUTER0_API_KEY (a router0 service token; ROUTER0_BASE_URL is
+#     set only when it is present) or the legacy ANTHROPIC_API_KEY /
+#     ANTHROPIC_WORKSPACE_ID pair come from GitHub secrets when present. When either is absent the real-key tests take their guarded
 #     pytest.skip (CI only). The local gate forbids skips; here the
 #     "none skipped" assertion runs only when both secrets are present.
 
@@ -33,6 +34,8 @@ env:
   WORKSHOP0_ADMIN_EMAILS: admin@example.test
   WORKSHOP0_BLOB_BACKEND: local
   # Real-key network AI (guarded): empty when the secrets are not configured.
+  ROUTER0_API_KEY: ${{ secrets.ROUTER0_API_KEY }}
+  ROUTER0_BASE_URL: ${{ secrets.ROUTER0_API_KEY != '' && 'https://api.router0.smalltech.in' || '' }}
   ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
   ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
 
@@ -69,12 +72,12 @@ jobs:
           SECRET="$(openssl rand -hex 32)"
           echo "::add-mask::${SECRET}"
           echo "WORKSHOP0_SESSION_SECRET=${SECRET}" >> "$GITHUB_ENV"
-          if [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "${ANTHROPIC_WORKSPACE_ID:-}" ]; then
+          if { [ -n "${ROUTER0_API_KEY:-}" ] && [ -n "${ROUTER0_BASE_URL:-}" ]; } || { [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "${ANTHROPIC_WORKSPACE_ID:-}" ]; }; then
             echo "NETWORK_AI_KEYS=present" >> "$GITHUB_ENV"
-            echo "Anthropic key + workspace id: present (real-key tests run)"
+            echo "network AI credentials: present (real-key tests run)"
           else
             echo "NETWORK_AI_KEYS=absent" >> "$GITHUB_ENV"
-            echo "::warning::ANTHROPIC_API_KEY and/or ANTHROPIC_WORKSPACE_ID secret not set: real-key network AI tests will skip (CI only; the local gate forbids skips)."
+            echo "::warning::no network AI secret (ROUTER0_API_KEY, or the ANTHROPIC pair) set: real-key network AI tests will skip (CI only; the local gate forbids skips)."
           fi
       - name: Migrations apply cleanly (PostgreSQL) and reach the latest revision (head)
         run: |
@@ -102,8 +105,9 @@ jobs:
           set -euo pipefail
           OUT="$(uv run pytest tests/unit/ai tests/integration/ai_network -q -rs)"
           echo "$OUT" | tail -20
-          if echo "$OUT" | grep -q SKIPPED; then
-            echo "real-key network AI tests were skipped although both secrets are set" >&2
+          # The Anthropic-direct client tests need the Anthropic pair itself; with only router0 they skip.
+          if echo "$OUT" | grep SKIPPED | grep -v 'test_anthropic_client.py' | grep -q .; then
+            echo "real-key network AI tests were skipped although credentials are set" >&2
             exit 1
           fi
       - name: Network AI static guards
@@ -202,11 +206,11 @@ jobs:
           SECRET="$(openssl rand -hex 32)"
           echo "::add-mask::${SECRET}"
           echo "WORKSHOP0_SESSION_SECRET=${SECRET}" >> "$GITHUB_ENV"
-          if [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "${ANTHROPIC_WORKSPACE_ID:-}" ]; then
+          if { [ -n "${ROUTER0_API_KEY:-}" ] && [ -n "${ROUTER0_BASE_URL:-}" ]; } || { [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "${ANTHROPIC_WORKSPACE_ID:-}" ]; }; then
             echo "NETWORK_AI_KEYS=present" >> "$GITHUB_ENV"
           else
             echo "NETWORK_AI_KEYS=absent" >> "$GITHUB_ENV"
-            echo "::warning::ANTHROPIC_API_KEY and/or ANTHROPIC_WORKSPACE_ID secret not set: the server boots with network AI unavailable (CV drafting is 'skipped')."
+            echo "::warning::no network AI secret (ROUTER0_API_KEY, or the ANTHROPIC pair) set: the server boots with network AI unavailable (CV drafting is 'skipped')."
           fi
       - name: Start the local OIDC test issuer (:8099)
         run: |

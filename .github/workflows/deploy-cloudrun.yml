@@ -6,7 +6,7 @@ name: Deploy (Cloud Run)
 #             no-traffic candidate revision, health-check it, route traffic to LATEST,
 #             health-check again; on any failure restore the previous revision.
 # No GCP keys are stored anywhere; the only GitHub secrets are the optional
-# OPENROUTER_API_KEY / ANTHROPIC_API_KEY / ANTHROPIC_WORKSPACE_ID used by the
+# OPENROUTER_API_KEY / ROUTER0_API_KEY / ANTHROPIC_API_KEY / ANTHROPIC_WORKSPACE_ID used by the
 # guarded real-key tests (absent => those tests skip; the local gate forbids that).
 #
 # Runtime secrets (Secret Manager, created only by deploy/cloudrun/provision.sh):
@@ -84,6 +84,8 @@ jobs:
       WORKSHOP0_ADMIN_KEY: ci-admin-key-0123456789
       # Real-key tests are guarded: they skip when these secrets are absent.
       OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
+      ROUTER0_API_KEY: ${{ secrets.ROUTER0_API_KEY }}
+      ROUTER0_BASE_URL: ${{ secrets.ROUTER0_API_KEY != '' && 'https://api.router0.smalltech.in' || '' }}
       ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
       ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
       # Phase-11 gate env (test values only; the session secret is generated per run).
