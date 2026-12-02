@@ -13,7 +13,7 @@ from typing import Any
 import pytest
 
 from src.workshop0.ai import opportunity_draft as od
-from src.workshop0.ai.anthropic_client import LLMResult
+from src.workshop0.ai.llm_client import LLMResult
 from src.workshop0.ai.opportunity_draft import (
     OpportunityDraftRejected,
     PartnerRef,
@@ -314,7 +314,7 @@ def test_all_empty_is_rejected_by_guard_and_draft_opportunity(monkeypatch):
     assert _guard(empty) is None
     assert _guard("not a dict") is None
     llm = _llm(empty)
-    monkeypatch.setattr(od.anthropic_client, "call_json", lambda **kw: llm)
+    monkeypatch.setattr(od.llm_client, "call_json", lambda **kw: llm)
     with pytest.raises(OpportunityDraftRejected) as exc:
         draft_opportunity("x" * 50, topics=TOPICS, partners=PARTNERS, keep_partner_identity=False, today=TODAY)
     assert exc.value.llm is llm
@@ -424,7 +424,7 @@ def test_draft_opportunity_makes_one_structured_call_with_the_spec_parameters(mo
         seen.append(kw)
         return _llm(_content())
 
-    monkeypatch.setattr(od.anthropic_client, "call_json", fake)
+    monkeypatch.setattr(od.llm_client, "call_json", fake)
     result = draft_opportunity("p" * 60, topics=TOPICS, partners=PARTNERS, keep_partner_identity=True, today=TODAY)
     assert len(seen) == 1
     kw = seen[0]

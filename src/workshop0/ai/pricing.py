@@ -1,5 +1,7 @@
-"""Anthropic list prices for cost accounting (spec/agent.md §Shared client).
+"""List prices for network-AI cost accounting (spec/agent.md §Shared client).
 
+router0 returns OpenAI-style token `usage` but no cost, so cost = tokens x this table, keyed
+by the model id workshop0 requests (router0 passes Claude ids through to the provider).
 Assumed values — the operator confirms them against Anthropic's pricing page. A correction
 is a one-line constant change; stored historic `ai_usage` rows are never rewritten.
 """

@@ -73,7 +73,7 @@ gh variable set WORKSHOP0_ADMIN_EMAILS --body "<comma-separated admin emails>"
 gh workflow run deploy-cloudrun.yml --ref main
 ```
 
-6. Verify: in the Cloud Run logs, the `app.startup` line must show `anthropic_key_present=true` and `anthropic_workspace_present=true`. An `ai.network_misconfigured` warning means the key is set without the workspace id. Then sign in to the admin area with a Google account listed in `WORKSHOP0_ADMIN_EMAILS`.
+6. Verify: in the Cloud Run logs, the `app.startup` line must show `network_ai_provider` = `router0` (or, on the fallback, `anthropic` with `anthropic_key_present=true` and `anthropic_workspace_present=true`). An `ai.network_misconfigured` warning means the key is set without the workspace id. Then sign in to the admin area with a Google account listed in `WORKSHOP0_ADMIN_EMAILS`.
 
 > Phase 11b: placeholder, nothing to provision yet.
 
@@ -149,12 +149,28 @@ Until all three steps are done, production serves alerts and the directory and a
 
 | | Workshop help-desk (Phase 4) | Trainer network (Phases 11-12) |
 |---|---|---|
-| Provider | OpenRouter (`/api/v1/chat/completions`) | Anthropic Messages API, direct (official `anthropic` SDK) |
+| Provider | OpenRouter (`/api/v1/chat/completions`) | router0 gateway (`https://api.router0.smalltech.in/v1/chat/completions`); Anthropic Messages API direct only as a fallback while router0 has no token |
 | Used for | Participant help-desk answers | Profile drafting, opportunity drafting, shortlist ranking |
-| Secret | `workshop0-openrouter-api-key` | `workshop0-anthropic-api-key` + `workshop0-anthropic-workspace-id` |
+| Secret | `workshop0-openrouter-api-key` | `workshop0-router0-api-key` (fallback: `workshop0-anthropic-api-key` + `workshop0-anthropic-workspace-id`) |
 | Model setting | `WORKSHOP0_AI_MODEL` | `WORKSHOP0_AI_NETWORK_MODEL` / `WORKSHOP0_AI_NETWORK_FAST_MODEL` |
 
-The Anthropic client is constructed in exactly one place, `src/workshop0/ai/anthropic_client.py`. The key is not workspace-scoped, so every request must carry the header `anthropic-workspace-id` (set once as a default header at construction). Without it the API returns HTTP 400, which is why a key without a workspace id is treated as unavailable.
+Network AI goes through `src/workshop0/ai/llm_client.py`, which uses router0 when `ROUTER0_BASE_URL` and `ROUTER0_API_KEY` are set and otherwise falls back to the Anthropic client, constructed in exactly one place, `src/workshop0/ai/anthropic_client.py`. The key is not workspace-scoped, so every request must carry the header `anthropic-workspace-id` (set once as a default header at construction). Without it the API returns HTTP 400, which is why a key without a workspace id is treated as unavailable.
+
+## Switching network AI to router0 (operator handoff)
+
+The code and deploy are ready; production stays on the Anthropic fallback until the router0 token exists. A router0 service token can only be created by a person: in a DM with Zer0 ("create a router0 service token named workshop0"), or on the router0 dashboard (https://router0.smalltech.in, Service tokens). Then, from any directory:
+
+```bash
+# 1. store the token (paste it into the prompt; it is never echoed or put on the command line)
+read -rs T && printf '%s' "$T" | gcloud secrets versions add workshop0-router0-api-key --data-file=- --project ai-agent-boilerplate0; unset T
+# 2. redeploy: the workflow maps ROUTER0_API_KEY, sets ROUTER0_BASE_URL=https://api.router0.smalltech.in and stops mapping the Anthropic pair
+gh workflow run deploy-cloudrun.yml --repo smallTechOrg/workshop0 --ref main
+```
+
+3. Verify: the `app.startup` log shows `network_ai_provider: "router0"`. Make one real call (admin **+ New opportunity** → paste a post → **Draft**); the `ai.opportunity_draft` log line and router0's request log (token `workshop0`) both show it.
+4. Retire Anthropic: disable (do not delete) the enabled versions of `workshop0-anthropic-api-key` and `workshop0-anthropic-workspace-id` (`gcloud secrets versions disable <n> --secret <name>`), then remove the fallback code in a follow-up.
+
+The secret `workshop0-router0-api-key` already exists (created empty), with `secretAccessor` for `workshop0-run` only and `viewer` (metadata, no values) for `workshop0-deployer`, which the deploy needs to see whether it has an enabled version.
 
 ## Confirming model pricing
 

@@ -15,7 +15,7 @@ import httpx2
 import pytest
 from sqlalchemy import func, select
 
-from src.workshop0.ai import anthropic_client
+from src.workshop0.ai import anthropic_client, llm_client
 from src.workshop0.config.settings import get_settings
 from src.workshop0.db.models import AiUsage, Opportunity, Partner
 from src.workshop0.db.session import create_db_session
@@ -34,9 +34,8 @@ DRAFT_KEYS = {
 
 @pytest.fixture
 def real_ai():
-    settings = get_settings()
-    if not (settings.anthropic_api_key.strip() and settings.anthropic_workspace_id.strip()):
-        pytest.skip("ANTHROPIC_API_KEY and ANTHROPIC_WORKSPACE_ID are required for real-API tests")
+    if not llm_client.is_available():
+        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
     anthropic_client.reset_client()
     yield
     anthropic_client.reset_client()

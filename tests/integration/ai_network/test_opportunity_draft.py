@@ -25,8 +25,8 @@ from fastapi import HTTPException
 from sqlalchemy import func, select
 from structlog.testing import capture_logs
 
-from src.workshop0.ai import anthropic_client, opportunity_draft, pricing
-from src.workshop0.ai.anthropic_client import LLMError, LLMResult
+from src.workshop0.ai import llm_client, opportunity_draft, pricing
+from src.workshop0.ai.llm_client import LLMError, LLMResult
 from src.workshop0.ai.opportunity_draft import drafted_fields_of, run_opportunity_draft
 from src.workshop0.config.settings import get_settings
 from src.workshop0.db.models import AiUsage, Opportunity, Partner, Topic
@@ -65,12 +65,11 @@ def partner_ids() -> dict[str, int]:
 
 @pytest.fixture
 def real_ai():
-    settings = get_settings()
-    if not (settings.anthropic_api_key.strip() and settings.anthropic_workspace_id.strip()):
-        pytest.skip("ANTHROPIC_API_KEY and ANTHROPIC_WORKSPACE_ID are required for real-API tests")
-    anthropic_client.reset_client()
+    if not llm_client.is_available():
+        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
+    llm_client.reset_client()
     yield
-    anthropic_client.reset_client()
+    llm_client.reset_client()
 
 
 def _usage_rows() -> list[AiUsage]:
@@ -287,7 +286,7 @@ def test_llm_error_is_502_logs_cause_and_writes_no_row(monkeypatch, partner_ids)
     def boom(**_kw):
         raise LLMError("http_529", status=529, request_id="req_x")
 
-    monkeypatch.setattr(opportunity_draft.anthropic_client, "call_json", boom)
+    monkeypatch.setattr(opportunity_draft.llm_client, "call_json", boom)
     configure_logging("INFO")
     with capture_logs() as events, pytest.raises(HTTPException) as exc, create_db_session() as session:
         run_opportunity_draft(session, text=_post("course_fee"), opportunity_id=None, keep_partner_identity=False)
@@ -301,7 +300,7 @@ def test_llm_error_is_502_logs_cause_and_writes_no_row(monkeypatch, partner_ids)
 
 def test_guardrail_rejection_is_502_but_records_the_spend(monkeypatch, partner_ids):
     empty = {"title": "", "summary": "", "topics": ["hacking"], "partner": {}, "compensation": {}}
-    monkeypatch.setattr(opportunity_draft.anthropic_client, "call_json", lambda **_kw: _llm(empty))
+    monkeypatch.setattr(opportunity_draft.llm_client, "call_json", lambda **_kw: _llm(empty))
     with pytest.raises(HTTPException) as exc, create_db_session() as session:
         run_opportunity_draft(session, text=_post("course_fee"), opportunity_id=None, keep_partner_identity=False)
     assert exc.value.status_code == 502 and exc.value.detail["code"] == "ai_draft_failed"
@@ -319,7 +318,7 @@ def test_stubbed_call_sees_only_active_topics_and_partner_names_not_notes(monkey
         seen.append(kw)
         return _llm({"title": "React course", "summary": "A course.", "topics": ["react", "python"], "partner": {}, "compensation": {}})
 
-    monkeypatch.setattr(opportunity_draft.anthropic_client, "call_json", fake)
+    monkeypatch.setattr(opportunity_draft.llm_client, "call_json", fake)
     data, _events = _draft(_post("course_fee"))
     user = seen[0]["user"]
     assert "- python — " in user and "- react — " not in user

@@ -1,6 +1,6 @@
 """Profile drafter: CV text -> guarded ProfileInput pre-fill (spec/agent.md §Profile drafter).
 
-Deterministic preparation -> one structured-output LLM call (`output_config` json_schema, no
+Deterministic preparation -> one JSON-output LLM call (`llm_client.call_json`: router0 or Anthropic, no
 tools) -> deterministic guardrails. The draft is
 only a pre-fill the person reviews (Human-in-the-Loop); every failure degrades to an empty form.
 
@@ -26,8 +26,8 @@ from urllib.parse import urlsplit, urlunsplit
 import structlog
 from sqlalchemy import select
 
-from src.workshop0.ai import anthropic_client
-from src.workshop0.ai.anthropic_client import LLMError, LLMResult, LLMUnavailable
+from src.workshop0.ai import llm_client
+from src.workshop0.ai.llm_client import LLMError, LLMResult, LLMUnavailable
 
 log = structlog.get_logger("workshop0")
 
@@ -123,11 +123,11 @@ def build_user_prompt(cv_text: str, topics: list[TopicRef]) -> str:
 
 
 def build_input_schema(topics: list[TopicRef]) -> dict[str, Any]:
-    """The structured-output JSON Schema (agent.md §Profile drafter step 2, §Schema rules).
+    """The output JSON Schema (agent.md §Profile drafter step 2, §Schema rules).
 
     Every property is listed in `required`; optional values are nullable types. Length, count
     and range limits are NOT expressed here — the deterministic guardrails enforce them
-    (`guard_draft`), and `anthropic_client.strict_schema` adds `additionalProperties: false`.
+    (`guard_draft`), and `llm_client.strict_schema` adds `additionalProperties: false`.
     """
     slug_schema: dict[str, Any] = {"type": "string"}
     if topics:
@@ -411,7 +411,7 @@ def draft_profile(cv_text: str, topics: list[TopicRef]) -> DraftResult:
     """Pure: one LLM call + guardrails, no DB. Raises LLMUnavailable / LLMError / DraftRejected."""
     from src.workshop0.config.settings import get_settings
 
-    result = anthropic_client.call_json(
+    result = llm_client.call_json(
         system=_prompt("system"),
         user=build_user_prompt(cv_text, topics),
         tool_name=TOOL_NAME,

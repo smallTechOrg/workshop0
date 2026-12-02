@@ -15,6 +15,7 @@ from fastapi.responses import (
 from fastapi.staticfiles import StaticFiles
 
 from src.workshop0 import __version__
+from src.workshop0.ai import llm_client
 from src.workshop0.config.settings import get_settings
 from src.workshop0.observability.logging import RequestLoggingMiddleware, configure_logging
 
@@ -197,9 +198,15 @@ def create_app() -> FastAPI:
         openrouter_key_present=bool(settings.openrouter_api_key),
         anthropic_key_present=anthropic_key_present,
         anthropic_workspace_present=anthropic_workspace_present,
+        router0_key_present=bool(settings.router0_api_key.strip()),
+        router0_base_url=settings.router0_base_url.strip(),
+        network_ai_provider=llm_client.provider(),
         db_dialect=settings.database_url.split(":", 1)[0],
         frontend_mounted=frontend_mounted,
     )
+    if bool(settings.router0_api_key.strip()) != bool(settings.router0_base_url.strip()):
+        # Half-configured router0: it is not used (agent.md §Provider). Logged once per app build.
+        log.warning("ai.router0_misconfigured", reason="router0_base_url_and_key_required")
     if anthropic_key_present and not anthropic_workspace_present:
         # Key without workspace id: every request would 400, so network AI is treated as
         # unavailable (agent.md §Provider). Logged once per app build.

@@ -8,7 +8,7 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from structlog.testing import capture_logs
 
-from src.workshop0.ai.anthropic_client import LLMResult
+from src.workshop0.ai.llm_client import LLMResult
 from src.workshop0.ai.usage import record_usage
 from src.workshop0.db.models import AiUsage, CvDocument
 from src.workshop0.db.session import create_db_session

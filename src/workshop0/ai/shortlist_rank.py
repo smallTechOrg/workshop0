@@ -1,7 +1,7 @@
 """Shortlist ranker (spec/agent.md §Shortlist ranker).
 
 Deterministic prefilter + rule score (`services/matching.py`) -> the top 40 candidates go to one
-structured-output Anthropic call -> deterministic guardrails -> `match_suggestion` rows.
+JSON-output LLM call (`llm_client`) -> deterministic guardrails -> `match_suggestion` rows.
 Any `LLMUnavailable` / `LLMError` falls back to the top 10 by rule score (`ranked_by="rules"`).
 Candidate text (headlines, past-work titles) is untrusted: it is delimited as data, and only
 ids from the candidate set are ever accepted from the model.
@@ -22,8 +22,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.workshop0.ai import anthropic_client
-from src.workshop0.ai.anthropic_client import LLMError, LLMResult, LLMUnavailable
+from src.workshop0.ai import llm_client
+from src.workshop0.ai.llm_client import LLMError, LLMResult, LLMUnavailable
 from src.workshop0.ai.usage import record_usage
 from src.workshop0.db.models import MatchSuggestion, Opportunity, OpportunityTopic, Topic, TrainerTopic
 from src.workshop0.services import matching
@@ -185,7 +185,7 @@ def run_shortlist(session: Session, opportunity_id: int) -> ShortlistRun:
     picks = [{"profile_id": c.profile.id, "reason": None} for c in candidates[:TOP_N]]
     llm: LLMResult | None = None
 
-    if candidates and anthropic_client.is_available():
+    if candidates and llm_client.is_available():
         from src.workshop0.config.settings import get_settings
 
         user = _render(
@@ -198,7 +198,7 @@ def run_shortlist(session: Session, opportunity_id: int) -> ShortlistRun:
             },
         )
         try:
-            llm = anthropic_client.call_json(
+            llm = llm_client.call_json(
                 system=_prompt("system"),
                 user=user,
                 tool_name=TOOL_NAME,

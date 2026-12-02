@@ -9,7 +9,7 @@ from pydantic import BaseModel, ConfigDict, field_validator
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.workshop0.ai import anthropic_client
+from src.workshop0.ai import llm_client
 from src.workshop0.ai.opportunity_draft import PURPOSE, run_opportunity_draft
 from src.workshop0.api._common import api_error, ok
 from src.workshop0.config.settings import get_settings
@@ -44,7 +44,7 @@ class OpportunityDraftRequest(BaseModel):
 def draft_config() -> dict:
     return ok(
         {
-            "available": anthropic_client.is_available(),
+            "available": llm_client.is_available(),
             "model": get_settings().workshop0_ai_network_model,
         }
     )

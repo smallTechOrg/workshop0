@@ -1,4 +1,7 @@
-"""The one Anthropic client for network AI (spec/agent.md §Provider / §Shared client).
+"""The Anthropic-direct provider for network AI (spec/agent.md §Provider / §Shared client).
+
+Used by `llm_client.call_json` only when router0 is not configured. Shared types and schema
+helpers live in `llm_client` and are re-exported here.
 
 The only module in `src/` that constructs the SDK client. Every request carries the
 `anthropic-workspace-id` default header: the key is not workspace-scoped, and without the
@@ -16,13 +19,20 @@ from __future__ import annotations
 import json
 import threading
 import time
-from dataclasses import dataclass
-from decimal import Decimal
 from typing import TYPE_CHECKING, Any
 
 import anthropic
 
 from src.workshop0.ai import pricing
+from src.workshop0.ai.llm_client import (  # noqa: F401  (re-exported for callers and tests)
+    LLMError,
+    LLMResult,
+    LLMUnavailable,
+    _conform,
+    _Invalid,
+    normalize_schema,
+    strict_schema,
+)
 
 if TYPE_CHECKING:
     # anthropic>=2 ships its own httpx fork and rejects plain `httpx.Client` objects.
@@ -34,43 +44,6 @@ WORKSPACE_HEADER = "anthropic-workspace-id"
 SDK_MAX_RETRIES = 1  # the SDK retries once on connection errors / 408 / 409 / 429 / 5xx
 DEFAULT_TIMEOUT_S = 30.0  # client default; every call_json passes its own timeout_s
 REASK_SUFFIX = "Respond only with a JSON object that matches the schema."
-
-
-class LLMUnavailable(Exception):
-    """Network AI is off (no key, or key without workspace id). Raised before any I/O."""
-
-
-class LLMError(Exception):
-    """A call failed; `cause` is `timeout` | `connection` (transport failure, no HTTP status) |
-    `http_<status>` | `invalid_output` (no schema-valid JSON output after the re-ask)
-    | `truncated` (`stop_reason == "max_tokens"`).
-
-    `status` and `request_id` (Anthropic `request-id`) are set when the API answered, so the
-    caller's `ai.call_failed` log can carry them.
-    """
-
-    def __init__(
-        self,
-        cause: str,
-        message: str | None = None,
-        *,
-        status: int | None = None,
-        request_id: str | None = None,
-    ) -> None:
-        super().__init__(message or cause)
-        self.cause = cause
-        self.status = status
-        self.request_id = request_id
-
-
-@dataclass(frozen=True)
-class LLMResult:
-    content: dict[str, Any]
-    prompt_tokens: int
-    completion_tokens: int
-    cost_usd: Decimal
-    latency_ms: int
-    model: str
 
 
 def _settings() -> Settings:
@@ -131,167 +104,6 @@ def reset_client() -> None:
     with _lock:
         _client = None
         _client_fingerprint = None
-
-
-# --------------------------------------------------------------------------- strict schema
-#
-# Structured outputs (`output_config.format = json_schema`) accept only a subset of JSON
-# Schema, verified against the live API (claude-sonnet-5-5 / claude-haiku-5-5):
-#   * every object MUST carry `additionalProperties: false` (a schema value is rejected);
-#   * arrays reject `maxItems`, `uniqueItems`, and `minItems` other than 0/1;
-#   * numbers/integers reject `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`,
-#     `multipleOf`;
-#   * strings accept only a fixed `format` set;
-#   * an `enum` next to a list `type` (e.g. `["string", "null"]`) is rejected.
-# `normalize_schema` rewrites a caller's schema into that subset; every constraint it strips is
-# then enforced in Python against the ORIGINAL schema by `_conform` (arrays over `maxItems`
-# are truncated, any other violation counts as invalid output and triggers the re-ask).
-
-_STRIPPED_KEYWORDS = frozenset(
-    {
-        "maxItems",
-        "uniqueItems",
-        "minimum",
-        "maximum",
-        "exclusiveMinimum",
-        "exclusiveMaximum",
-        "multipleOf",
-        "minProperties",
-        "maxProperties",
-    }
-)
-_SUPPORTED_FORMATS = frozenset(
-    {"date-time", "time", "date", "duration", "email", "hostname", "uri", "ipv4", "ipv6", "uuid"}
-)
-_SCHEMA_MAPS = ("properties", "$defs", "definitions")
-_SCHEMA_LISTS = ("anyOf", "allOf", "oneOf", "prefixItems")
-
-
-def _is_object_schema(schema: dict[str, Any]) -> bool:
-    kind = schema.get("type")
-    return kind == "object" or (isinstance(kind, list) and "object" in kind) or "properties" in schema
-
-
-def normalize_schema(schema: dict[str, Any]) -> dict[str, Any]:
-    """A deep copy of `schema` rewritten into the structured-outputs subset (never mutates)."""
-    out: dict[str, Any] = {}
-    for key, value in schema.items():
-        if key in _STRIPPED_KEYWORDS:
-            continue
-        if key == "minItems" and value not in (0, 1):
-            continue
-        if key == "format" and value not in _SUPPORTED_FORMATS:
-            continue
-        if key == "additionalProperties":
-            continue  # always re-set below for objects
-        if key in _SCHEMA_MAPS and isinstance(value, dict):
-            out[key] = {name: normalize_schema(sub) if isinstance(sub, dict) else sub for name, sub in value.items()}
-        elif key in _SCHEMA_LISTS and isinstance(value, list):
-            out[key] = [normalize_schema(sub) if isinstance(sub, dict) else sub for sub in value]
-        elif key == "items" and isinstance(value, dict):
-            out[key] = normalize_schema(value)
-        else:
-            out[key] = value
-    if "enum" in out and isinstance(out.get("type"), list):
-        del out["type"]  # the enum alone pins the allowed values (incl. a literal null)
-    if _is_object_schema(out):
-        out["additionalProperties"] = False
-    return out
-
-
-strict_schema = normalize_schema  # backwards-compatible alias
-
-
-_JSON_TYPES: dict[str, Any] = {
-    "object": lambda v: isinstance(v, dict),
-    "array": lambda v: isinstance(v, list),
-    "string": lambda v: isinstance(v, str),
-    "integer": lambda v: isinstance(v, int) and not isinstance(v, bool),
-    "number": lambda v: isinstance(v, (int, float)) and not isinstance(v, bool),
-    "boolean": lambda v: isinstance(v, bool),
-    "null": lambda v: v is None,
-}
-
-
-class _Invalid(Exception):
-    """Parsed output does not conform to the caller's schema."""
-
-
-def _resolve(ref: str, root: dict[str, Any]) -> dict[str, Any]:
-    node: Any = root
-    if not ref.startswith("#/"):
-        raise _Invalid(f"unsupported $ref {ref}")
-    for part in ref[2:].split("/"):
-        node = node.get(part) if isinstance(node, dict) else None
-    if not isinstance(node, dict):
-        raise _Invalid(f"unresolvable $ref {ref}")
-    return node
-
-
-def _conform(value: Any, schema: dict[str, Any], root: dict[str, Any]) -> Any:
-    """Validate `value` against the ORIGINAL schema; return it with over-long arrays truncated.
-
-    Covers the keywords callers use (type, enum, const, required, properties, items, anyOf,
-    allOf, $ref, array/number/string bounds). Raises `_Invalid` on the first violation.
-    """
-    if "$ref" in schema:
-        return _conform(value, _resolve(schema["$ref"], root), root)
-    for sub in schema.get("allOf") or []:
-        value = _conform(value, sub, root)
-    if "anyOf" in schema or "oneOf" in schema:
-        for sub in schema.get("anyOf") or schema.get("oneOf"):
-            try:
-                value = _conform(value, sub, root)
-                break
-            except _Invalid:
-                continue
-        else:
-            raise _Invalid("no anyOf branch matched")
-    kind = schema.get("type")
-    if kind is not None:
-        kinds = kind if isinstance(kind, list) else [kind]
-        if not any(_JSON_TYPES.get(k, lambda _v: False)(value) for k in kinds):
-            raise _Invalid(f"expected {kinds}")
-    if "enum" in schema and value not in schema["enum"]:
-        raise _Invalid("value not in enum")
-    if "const" in schema and value != schema["const"]:
-        raise _Invalid("value != const")
-    if isinstance(value, dict):
-        props: dict[str, Any] = schema.get("properties") or {}
-        missing = [k for k in schema.get("required") or [] if k not in value]
-        if missing:
-            raise _Invalid(f"missing {missing}")
-        if schema.get("additionalProperties") is False or props:
-            extra = [k for k in value if k not in props]
-            if extra:
-                raise _Invalid(f"unexpected {extra}")
-        value = {k: _conform(v, props[k], root) if k in props else v for k, v in value.items()}
-    elif isinstance(value, list):
-        if isinstance(schema.get("maxItems"), int):
-            value = value[: schema["maxItems"]]
-        if len(value) < int(schema.get("minItems") or 0):
-            raise _Invalid("too few items")
-        if isinstance(schema.get("items"), dict):
-            value = [_conform(item, schema["items"], root) for item in value]
-        if schema.get("uniqueItems") and len({repr(i) for i in value}) != len(value):
-            raise _Invalid("duplicate items")
-    elif isinstance(value, str):
-        if len(value) < int(schema.get("minLength") or 0):
-            raise _Invalid("string too short")
-        if isinstance(schema.get("maxLength"), int) and len(value) > schema["maxLength"]:
-            raise _Invalid("string too long")
-    elif _JSON_TYPES["number"](value):
-        if "minimum" in schema and value < schema["minimum"]:
-            raise _Invalid("below minimum")
-        if "maximum" in schema and value > schema["maximum"]:
-            raise _Invalid("above maximum")
-        if "exclusiveMinimum" in schema and value <= schema["exclusiveMinimum"]:
-            raise _Invalid("not above exclusiveMinimum")
-        if "exclusiveMaximum" in schema and value >= schema["exclusiveMaximum"]:
-            raise _Invalid("not below exclusiveMaximum")
-        if schema.get("multipleOf") and value % schema["multipleOf"]:
-            raise _Invalid("not a multiple")
-    return value
 
 
 def _json_output(response: Any, schema: dict[str, Any]) -> dict[str, Any] | None:
