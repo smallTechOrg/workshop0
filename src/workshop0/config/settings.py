@@ -49,12 +49,10 @@ class Settings(BaseSettings):
     # Phase 11 — CV storage.
     workshop0_blob_backend: str = Field(default="local")
     workshop0_gcs_bucket: str = Field(default="")
-    # Phase 11 — network AI (spec/agent.md §Provider). router0 (OpenAI-compatible gateway) is
-    # used when ROUTER0_BASE_URL and ROUTER0_API_KEY are both set; otherwise Anthropic direct.
+    # Phase 11 — network AI via the router0 gateway (OpenAI-compatible; spec/agent.md §Provider),
+    # available when both are set.
     router0_base_url: str = Field(default="")
     router0_api_key: str = Field(default="")
-    anthropic_api_key: str = Field(default="")
-    anthropic_workspace_id: str = Field(default="")
     workshop0_ai_network_model: str = Field(default="claude-sonnet-5-5")
     workshop0_ai_network_fast_model: str = Field(default="claude-haiku-5-5")
 

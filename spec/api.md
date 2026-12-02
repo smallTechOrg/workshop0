@@ -574,7 +574,7 @@ Every rule applies to the merged post-write state, as with the Phase-10 cross-fi
 
 | Endpoint | Behaviour |
 |---|---|
-| `GET /api/admin/opportunity-draft/config` | `{"available": <anthropic_client.is_available()>, "model": "<WORKSHOP0_AI_NETWORK_MODEL>"}`. Never errors, and the UI uses it to show the "not configured" state before anyone pastes |
+| `GET /api/admin/opportunity-draft/config` | `{"available": <llm_client.is_available()>, "model": "<WORKSHOP0_AI_NETWORK_MODEL>"}`. Never errors, and the UI uses it to show the "not configured" state before anyone pastes |
 | `POST /api/admin/opportunity-draft` | Body `{"text": "…", "opportunity_id": 12\|null, "keep_partner_identity": false}` |
 
 **POST behaviour:**

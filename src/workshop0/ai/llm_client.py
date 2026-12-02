@@ -1,25 +1,17 @@
-"""The network-AI entry point (spec/agent.md §Provider / §Shared client).
+"""The one LLM client for network AI (spec/agent.md §Provider / §Shared client).
 
-`call_json` sends each call to ONE provider, chosen per call from settings:
+Every network-AI call goes to router0, smallTech's OpenAI-compatible LLM gateway
+(`POST {ROUTER0_BASE_URL}/v1/chat/completions`, `Authorization: Bearer <ROUTER0_API_KEY>`).
+Network AI is available only when both values are non-empty; otherwise `call_json` raises
+`LLMUnavailable` before any I/O. This is the only module in `src/` that builds the client.
 
-* **router0** — smallTech's OpenAI-compatible LLM gateway
-  (`POST {ROUTER0_BASE_URL}/v1/chat/completions`, `Authorization: Bearer <ROUTER0_API_KEY>`),
-  used when ROUTER0_BASE_URL and ROUTER0_API_KEY are both set. Implemented here.
-* **Anthropic direct** (`anthropic_client`), used otherwise when ANTHROPIC_API_KEY and
-  ANTHROPIC_WORKSPACE_ID are both set. Kept as the fallback until production has a router0 token.
+Structured output is prompt-based: the system prompt carries the JSON Schema and asks for one
+JSON object; the reply text is parsed and checked against the ORIGINAL schema in Python
+(`_conform`), with one re-ask. No `response_format`, `tools` or `tool_choice` is sent:
+router0's Anthropic adapter does not translate `response_format`, and current Claude models
+reject forced tool use. Messages are plain text (router0 rejects image parts).
 
-With neither configured, `call_json` raises `LLMUnavailable` before any I/O.
-
-router0 structured output is prompt-based, not provider-specific: the system prompt carries the
-JSON Schema and asks for one JSON object; the reply text is parsed and checked against the
-ORIGINAL schema in Python (`_conform`), with one re-ask. No `response_format`, `tools` or
-`tool_choice` is sent: router0's Anthropic adapter does not translate `response_format`, and
-current Claude models reject forced tool use. Messages are plain text (router0 rejects
-image parts; network AI sends none).
-
-This module also owns the shared types (`LLMResult`, `LLMError`, `LLMUnavailable`) and the
-schema helpers (`normalize_schema`, `_conform`) that `anthropic_client` reuses.
-Logs never carry a key, CV text or prompt bodies.
+Logs never carry the key, CV text or prompt bodies.
 """
 
 from __future__ import annotations
@@ -46,22 +38,23 @@ DEFAULT_TIMEOUT_S = 30.0  # client default; every call_json passes its own timeo
 REASK_SUFFIX = "Respond only with a JSON object that matches the schema."
 SCHEMA_INSTRUCTIONS = (
     "Output format: reply with exactly one JSON object and nothing else (no prose, no code "
-    "fences). It must match this JSON Schema; include every property, use null where a "
-    "value is unknown, and add no other keys:"
+    "fences). It must match this JSON Schema exactly: include every property with the type "
+    "the schema gives it, use null for an unknown value only where the schema allows null "
+    "(otherwise give your best value of the required type), and add no other keys:"
 )
 
 
 class LLMUnavailable(Exception):
-    """Network AI is off (neither router0 nor Anthropic configured). Raised before any I/O."""
+    """Network AI is off (no router0 key or base URL). Raised before any I/O."""
 
 
 class LLMError(Exception):
     """A call failed; `cause` is `timeout` | `connection` (transport failure, no HTTP status) |
     `http_<status>` | `invalid_output` (no schema-valid JSON output after the re-ask)
-    | `truncated` (router0 `finish_reason == "length"` / Anthropic `stop_reason == "max_tokens"`).
+    | `truncated` (`finish_reason == "length"`).
 
-    `status` and `request_id` (router0 `X-Router0-Request-Id` / Anthropic `request-id`) are set
-    when the API answered, so the caller's `ai.call_failed` log can carry them.
+    `status` and `request_id` (router0's `X-Router0-Request-Id`) are set when the gateway
+    answered, so the caller's `ai.call_failed` log can carry them.
     """
 
     def __init__(
@@ -105,17 +98,13 @@ def router0_configured() -> bool:
 
 
 def provider() -> str | None:
-    """The provider the next call goes to: "router0", "anthropic", or None (network AI off)."""
-    if router0_configured():
-        return "router0"
-    from src.workshop0.ai import anthropic_client
-
-    return "anthropic" if anthropic_client.is_available() else None
+    """"router0" when network AI is configured, else None (logged at startup)."""
+    return "router0" if router0_configured() else None
 
 
 def is_available() -> bool:
-    """True when some provider is configured (router0, or the Anthropic key + workspace id)."""
-    return provider() is not None
+    """True only when both ROUTER0_BASE_URL and ROUTER0_API_KEY are non-empty."""
+    return router0_configured()
 
 
 def build_client(settings: Settings, transport: httpx.BaseTransport | None = None) -> httpx.Client:
@@ -151,21 +140,18 @@ def get_client() -> httpx.Client:
 
 
 def reset_client() -> None:
-    """Drop the cached router0 AND Anthropic clients (tests that override settings)."""
+    """Drop the cached client (tests that override settings)."""
     global _client, _client_fingerprint
     with _lock:
         _client = None
         _client_fingerprint = None
-    from src.workshop0.ai import anthropic_client
-
-    anthropic_client.reset_client()
 
 
 # --------------------------------------------------------------------------- strict schema
 #
-# Anthropic structured outputs (`output_config.format = json_schema`) accept only a subset of
-# JSON Schema, verified against the live API (claude-sonnet-5-5 / claude-haiku-5-5); router0
-# calls show the model the same normalised schema in the prompt:
+# The schema shown to the model is kept to the subset strict structured-output modes accept
+# (verified against Anthropic's json_schema output for claude-sonnet-5-5 / claude-haiku-5-5,
+# 2026-11), so it stays usable if a strict `response_format` is ever sent:
 #   * every object MUST carry `additionalProperties: false` (a schema value is rejected);
 #   * arrays reject `maxItems`, `uniqueItems`, and `minItems` other than 0/1;
 #   * numbers/integers reject `minimum`, `maximum`, `exclusiveMinimum`, `exclusiveMaximum`,
@@ -404,43 +390,6 @@ def call_json(
     max_tokens: int,
     timeout_s: float,
 ) -> LLMResult:
-    """One JSON-output LLM call on the configured provider (see the module docstring).
-
-    Signature and result are identical for both providers. Raises `LLMUnavailable` before any
-    I/O when neither is configured, else whatever the provider raises (`LLMError`).
-    """
-    kwargs = {
-        "system": system,
-        "user": user,
-        "tool_name": tool_name,
-        "input_schema": input_schema,
-        "model": model,
-        "max_tokens": max_tokens,
-        "timeout_s": timeout_s,
-    }
-    chosen = provider()
-    if chosen == "router0":
-        return router0_call_json(**kwargs)
-    if chosen == "anthropic":
-        from src.workshop0.ai import anthropic_client
-
-        return anthropic_client.call_json(**kwargs)
-    raise LLMUnavailable(
-        "network AI unavailable (set ROUTER0_BASE_URL + ROUTER0_API_KEY, "
-        "or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID)"
-    )
-
-
-def router0_call_json(
-    *,
-    system: str,
-    user: str,
-    tool_name: str,
-    input_schema: dict[str, Any],
-    model: str,
-    max_tokens: int,
-    timeout_s: float,
-) -> LLMResult:
     """One chat completion through router0 returning a schema-valid JSON object (one re-ask
     at most).
 
@@ -455,7 +404,7 @@ def router0_call_json(
     valid JSON output.
     """
     if not router0_configured():
-        raise LLMUnavailable("router0 not configured (ROUTER0_BASE_URL and ROUTER0_API_KEY required)")
+        raise LLMUnavailable("network AI unavailable (ROUTER0_BASE_URL and ROUTER0_API_KEY required)")
     client = get_client()
     schema_text = json.dumps(normalize_schema(input_schema), ensure_ascii=False)
     system_message = f"{system}\n\n{SCHEMA_INSTRUCTIONS}\n{schema_text}"

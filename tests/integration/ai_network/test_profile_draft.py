@@ -4,13 +4,13 @@ Three groups:
 
 * Guardrails and request shape — canned model output fed to `guard_draft`, and a recording
   stand-in for `call_json`; no network.
-* `run_profile_draft` failure paths on the real PostgreSQL DB — keyless / key-without-workspace
+* `run_profile_draft` failure paths on the real PostgreSQL DB — keyless / key-without-base-URL
   (the conftest `network_ai_disabled` fixture) -> `skipped`; `LLMError` -> `failed`; guardrail
   rejection -> `failed` with the spent call's `ai_usage` row.
 * REAL `claude-sonnet-5-5` drafts of S4's committed CV fixtures (`tests/fixtures/cv/`),
   asserted against the hand-written `expectations.json`, incl. the prompt-injection CV.
 
-Real-key tests skip only when ANTHROPIC_API_KEY / ANTHROPIC_WORKSPACE_ID are genuinely absent
+Real-key tests skip only when ROUTER0_BASE_URL / ROUTER0_API_KEY are genuinely absent
 (the phase gate asserts presence first and greps for SKIPPED). Key values are never printed.
 """
 
@@ -433,14 +433,14 @@ def _usage_rows() -> list[AiUsage]:
         return list(rows)
 
 
-@pytest.mark.parametrize("which", ["key", "workspace"])
+@pytest.mark.parametrize("which", ["key", "base_url"])
 def test_unavailable_network_ai_is_skipped_without_usage(make_user, network_ai_disabled, monkeypatch, which):
     network_ai_disabled(which=which)
     sent: list[Any] = []
 
     def recording_client():  # a request must never be attempted
         sent.append(True)
-        raise AssertionError("no Anthropic client may be built when network AI is unavailable")
+        raise AssertionError("no router0 client may be built when network AI is unavailable")
 
     monkeypatch.setattr(llm_client, "get_client", recording_client)
     cv_id = _make_cv(make_user, CV)
@@ -566,7 +566,7 @@ def test_only_active_topics_are_offered_and_kept(make_user, monkeypatch):
 @pytest.fixture
 def real_ai():
     if not llm_client.is_available():
-        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
+        pytest.skip("network AI needs ROUTER0_BASE_URL and ROUTER0_API_KEY for real-gateway tests")
     llm_client.reset_client()
     yield
     llm_client.reset_client()

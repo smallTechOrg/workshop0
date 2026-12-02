@@ -1,20 +1,19 @@
-"""Real Anthropic API, cheap fast model (spec/agent.md §Testing — Real API).
+"""Real router0 gateway, cheap fast model (spec/agent.md §Testing — Real API).
 
-Uses the real ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID from the gitignored `.env` via
-settings. Values are never printed: assertions only check that they are absent from output.
+Uses the real ROUTER0_BASE_URL + ROUTER0_API_KEY from the gitignored `.env` via settings. The
+key is never printed: assertions only check that it is absent from output.
 """
 
 from __future__ import annotations
 
 from decimal import Decimal
 
-import anthropic
 import pytest
 from sqlalchemy import select
 from structlog.testing import capture_logs
 
-from src.workshop0.ai import anthropic_client, pricing
-from src.workshop0.ai.anthropic_client import LLMError, LLMUnavailable
+from src.workshop0.ai import llm_client, pricing
+from src.workshop0.ai.llm_client import LLMError, LLMUnavailable
 from src.workshop0.ai.usage import record_usage
 from src.workshop0.config.settings import get_settings
 from src.workshop0.db.models import AiUsage
@@ -34,17 +33,17 @@ PAIR_SCHEMA = {
 @pytest.fixture(autouse=True)
 def _real_credentials():
     settings = get_settings()
-    if not (settings.anthropic_api_key.strip() and settings.anthropic_workspace_id.strip()):
+    if not (settings.router0_api_key.strip() and settings.router0_base_url.strip()):
         # agent.md §Testing: skip only when genuinely absent; the phase gate asserts presence first.
-        pytest.skip("ANTHROPIC_API_KEY and ANTHROPIC_WORKSPACE_ID are required for real-API tests")
-    anthropic_client.reset_client()
+        pytest.skip("ROUTER0_BASE_URL and ROUTER0_API_KEY are required for real-gateway tests")
+    llm_client.reset_client()
     yield
-    anthropic_client.reset_client()
+    llm_client.reset_client()
 
 
 def _no_secrets_in(text: str) -> bool:
     settings = get_settings()
-    return settings.anthropic_api_key not in text and settings.anthropic_workspace_id not in text
+    return settings.router0_api_key not in text
 
 
 def _pair_call(**overrides):
@@ -58,12 +57,12 @@ def _pair_call(**overrides):
         "timeout_s": 30,
     }
     kwargs.update(overrides)
-    return anthropic_client.call_json(**kwargs)
+    return llm_client.call_json(**kwargs)
 
 
 def test_real_cheap_call_records_tokens_and_cost():
     settings = get_settings()
-    assert anthropic_client.is_available() is True
+    assert llm_client.is_available() is True
 
     result = _pair_call()
 
@@ -95,8 +94,8 @@ def test_real_cheap_call_records_tokens_and_cost():
 
 
 def test_real_sonnet_call_uses_structured_output_and_records_cost():
-    """The configured drafting model (claude-sonnet-5-5) rejects forced tool use; the
-    structured-output path must return schema-valid JSON and a priced result."""
+    """The configured drafting model (claude-sonnet-5-5) through router0 returns schema-valid
+    JSON (prompt-based) and a priced result."""
     settings = get_settings()
     model = settings.workshop0_ai_network_model
     assert model == "claude-sonnet-5-5"
@@ -120,8 +119,8 @@ def test_real_sonnet_call_uses_structured_output_and_records_cost():
 
 def test_real_sonnet_call_with_strict_mode_unsupported_keywords():
     """Edge case: a schema using keywords strict mode rejects (maxItems, minimum/maximum,
-    nullable enum, nested objects without additionalProperties) is normalised, accepted by
-    the API, and the result still honours the original bounds."""
+    nullable enum, nested objects without additionalProperties) is normalised for the prompt,
+    and the result still honours the original bounds."""
     schema = {
         "type": "object",
         "properties": {
@@ -148,7 +147,7 @@ def test_real_sonnet_call_with_strict_mode_unsupported_keywords():
 
 
 def test_real_call_with_vague_user_text_still_returns_schema_shaped_output():
-    """Edge case: next to no facts in the input — structured output still yields a dict."""
+    """Edge case: next to no facts in the input — the call still yields a dict."""
     result = _pair_call(user="(no details given)")
 
     assert isinstance(result.content, dict)
@@ -156,7 +155,8 @@ def test_real_call_with_vague_user_text_still_returns_schema_shaped_output():
 
 
 def test_real_call_with_unknown_model_maps_to_llm_error():
-    """Error path: a non-existent model id is an API 4xx, surfaced as LLMError(http_<status>)."""
+    """Error path: a non-existent model id is a router0 404 (model not found), surfaced as
+    LLMError(http_<status>)."""
     with pytest.raises(LLMError) as excinfo:
         _pair_call(model="claude-does-not-exist-0-0")
 
@@ -165,27 +165,11 @@ def test_real_call_with_unknown_model_maps_to_llm_error():
     assert _no_secrets_in(f"{excinfo.value!s} {excinfo.value!r}")
 
 
-def test_key_without_workspace_never_calls_the_api(network_ai_disabled):
-    network_ai_disabled(which="workspace")
+def test_key_without_base_url_never_calls_the_api(network_ai_disabled):
+    network_ai_disabled(which="base_url")
 
-    assert anthropic_client.is_available() is False
+    assert llm_client.is_available() is False
     with pytest.raises(LLMUnavailable):
         _pair_call()
     with create_db_session() as session:
         assert session.scalars(select(AiUsage)).all() == []
-
-
-def test_header_less_raw_client_gets_http_400():
-    """Negative proof of the requirement: the key is not workspace-scoped, so a request
-    WITHOUT `anthropic-workspace-id` is refused with 400. If this ever succeeds, the key's
-    scoping changed on Anthropic's side — fail loudly so the spec is revisited."""
-    raw = anthropic.Anthropic(api_key=get_settings().anthropic_api_key, max_retries=0, timeout=30)
-
-    with pytest.raises(anthropic.BadRequestError) as excinfo:
-        raw.messages.create(
-            model=get_settings().workshop0_ai_network_fast_model,
-            max_tokens=1,
-            messages=[{"role": "user", "content": "hi"}],
-        )
-
-    assert excinfo.value.status_code == 400

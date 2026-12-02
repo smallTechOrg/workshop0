@@ -2,7 +2,7 @@
 
 Upload mechanics (types, sizes, replacement, blobs, download) run with network AI disabled
 through the sanctioned `network_ai_disabled` switch, so they assert the `skipped` path and
-spend nothing; the real-Anthropic drafting runs live in test_me_drafter.py."""
+spend nothing; the real-router0 drafting runs live in test_me_drafter.py."""
 
 from __future__ import annotations
 
@@ -83,8 +83,8 @@ def test_pasted_text_is_stored_without_a_blob(trainer, ai_off, blob_root):
     assert poll_draft(client)["draft_status"] == "skipped"
 
 
-def test_keyless_and_workspaceless_still_create_profile(make_user, signed_in_client, network_ai_disabled):
-    for which in ("key", "workspace"):
+def test_keyless_and_urlless_still_create_profile(make_user, signed_in_client, network_ai_disabled):
+    for which in ("key", "base_url"):
         network_ai_disabled(which)
         user = make_user(f"no-{which}@example.test")
         client = signed_in_client(user)

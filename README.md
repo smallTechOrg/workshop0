@@ -76,7 +76,7 @@ Workshops have no accounts and no login: a link is the credential. A workshop cr
 
 The trainer network is how smallTech finds trainers for the Opportunity Board. A tech person clicks **Join our network** on the board, signs in with Google, drops a CV or pastes text, and checks a profile that the AI has pre-filled from the CV on one review screen. Drafted fields are marked "From your CV — please check". They consent, and the profile is live. Admins sign in with Google (their email is on `WORKSHOP0_ADMIN_EMAILS`) or still use `WORKSHOP0_ADMIN_KEY`. They can search the pool, open a trainer, download the CV, verify the trainer, add tags and notes, invite a known trainer by link, export CSV and see what the drafting cost. A trainer can delete their account, which removes the user, the profile, the CV and the sessions.
 
-Everything in the network is optional. With no Google client configured, the sign-in page shows a labelled "not set up" state and the rest of the app works unchanged. With no network-AI credentials (neither router0 nor Anthropic), drafting is skipped: the review screen starts empty and the trainer fills it in by hand.
+Everything in the network is optional. With no Google client configured, the sign-in page shows a labelled "not set up" state and the rest of the app works unchanged. With no router0 credentials, drafting is skipped: the review screen starts empty and the trainer fills it in by hand.
 
 ### Sign-in setup: Google Console (one-time, about 5 minutes)
 
@@ -101,9 +101,9 @@ WORKSHOP0_ADMIN_EMAILS=<your email>          # comma-separated, case-insensitive
 
 `WORKSHOP0_SESSION_SECRET` is required at startup whenever sign-in is enabled (both Google values set). Admin rights come from `WORKSHOP0_ADMIN_EMAILS`, checked on every request against Google-verified emails only, so taking an email off the list revokes access on the next request.
 
-### Local `.env` for CV drafting (router0, or Anthropic as a fallback)
+### Local `.env` for CV drafting (router0)
 
-Network AI (CV drafting, opportunity drafting, shortlist ranking) calls Claude through **router0**, smallTech's OpenAI-compatible LLM gateway, when both router0 values are set:
+Network AI (CV drafting, opportunity drafting, shortlist ranking) calls Claude through **router0**, smallTech's OpenAI-compatible LLM gateway. Set both values:
 
 ```bash
 # in .env
@@ -111,15 +111,7 @@ ROUTER0_BASE_URL=https://api.router0.smalltech.in
 ROUTER0_API_KEY=<a router0 service token, r0-sk-...>
 ```
 
-Otherwise it falls back to calling Anthropic directly (kept until production has a router0 token). Neither path uses `OPENROUTER_API_KEY`, which stays the workshop help-desk's key. For the Anthropic fallback set both values:
-
-```bash
-# in .env
-ANTHROPIC_API_KEY=<your Anthropic API key>
-ANTHROPIC_WORKSPACE_ID=<your Anthropic workspace id>
-```
-
-The key is not workspace-scoped, so every Anthropic request carries the mandatory `anthropic-workspace-id` header. Without it the API returns HTTP 400. Drafting is therefore skipped unless **both** values are set. With only the key, the app makes no Anthropic call and logs one `ai.network_misconfigured` WARNING at startup. Check the `app.startup` log line: `network_ai_provider` is `router0`, `anthropic` or null, next to `router0_key_present`, `anthropic_key_present` and `anthropic_workspace_present`.
+Network AI never uses `OPENROUTER_API_KEY`, which stays the workshop help-desk's key. Drafting is skipped unless **both** values are set; with only one, the app makes no call and logs one `ai.router0_misconfigured` WARNING at startup. Check the `app.startup` log line: `network_ai_provider` is `router0` (or null), next to `router0_key_present` and `router0_base_url`.
 
 Then build and run as usual: `(cd frontend && pnpm build)`, `uv run python -m src`, and open **http://localhost:8001/opportunities** → **Join our network**.
 
@@ -142,7 +134,7 @@ Sign in as `admin@example.test` to act as an admin. Any other email signs in as 
 
 ### CV storage
 
-CVs are stored under `data/blobs/` locally (`WORKSHOP0_BLOB_BACKEND=local`, the default, gitignored with `data/`). Production uses a private GCS bucket (`WORKSHOP0_BLOB_BACKEND=gcs`, `WORKSHOP0_GCS_BUCKET`), and downloads go through a 5-minute signed URL. Only the CV text (up to 24,000 characters) is sent to the model (through router0, or to Anthropic on the fallback). The file itself never leaves storage except when an admin or the owner downloads it.
+CVs are stored under `data/blobs/` locally (`WORKSHOP0_BLOB_BACKEND=local`, the default, gitignored with `data/`). Production uses a private GCS bucket (`WORKSHOP0_BLOB_BACKEND=gcs`, `WORKSHOP0_GCS_BUCKET`), and downloads go through a 5-minute signed URL. Only the CV text (up to 24,000 characters) is sent to the model (through router0). The file itself never leaves storage except when an admin or the owner downloads it.
 
 Partners, paste-to-fill drafting and compensation units are covered under [Opportunity Board (Phase 11b)](#opportunity-board-phase-11b) below.
 
@@ -180,7 +172,7 @@ Production: see "Email (SMTP) operator handoff" in `deploy/RUNBOOK.md`.
 
 **Partners.** Admins manage the partner list at `/app/admin/partners/` (also reachable from a listing via **Manage partners**). Adding a name that already exists (ignoring case and extra spaces) is rejected. Deactivated partners leave the editor dropdown but still show on listings that use them. The real partner name and notes are never on a public page or API; the public sees only the default public name (for example "A Pune edtech").
 
-**Paste-to-fill drafting.** On **+ New opportunity**, paste a forwarded partner email into the box and click **Draft**. The form fills in from the text, and each drafted field carries an amber **Drafted — please check** chip. Drafting needs `ROUTER0_BASE_URL` + `ROUTER0_API_KEY`, or `ANTHROPIC_API_KEY` + `ANTHROPIC_WORKSPACE_ID`, in `.env`. Without them the box says **AI drafting not configured** and manual editing, saving and publishing still work.
+**Paste-to-fill drafting.** On **+ New opportunity**, paste a forwarded partner email into the box and click **Draft**. The form fills in from the text, and each drafted field carries an amber **Drafted — please check** chip. Drafting needs `ROUTER0_BASE_URL` + `ROUTER0_API_KEY` in `.env`. Without them the box says **AI drafting not configured** and manual editing, saving and publishing still work.
 - Pasted text is untrusted input. The drafter can only choose from your curated topics and enum values.
 - A draft is never auto-published. Nothing is saved until you click **Save draft**, and publishing is a separate step.
 - A cost line (model and dollars) is shown to admins only. Drafting calls also count in **Network AI spend**.
@@ -230,14 +222,14 @@ pnpm exec playwright test tests/e2e --reporter=line
 
 ### Phase 11 gate (trainer network)
 
-The real Anthropic key and workspace id are read from your gitignored `.env` and never echoed. The gate is **blocked**, not skipped, without both. (The Anthropic-specific client tests need them; the drafter and ranker tests run on whichever provider is configured — with router0 values in `.env` they go through router0.) No `gcloud`, Google or SMTP credentials are needed, because sign-in runs against the local fake issuer.
+The real router0 base URL and service token are read from your gitignored `.env` and never echoed. The gate is **blocked**, not skipped, without both. No `gcloud`, Google or SMTP credentials are needed, because sign-in runs against the local fake issuer.
 
 ```bash
 export TEST_DATABASE_URL="postgresql+psycopg://$USER@localhost:5432/workshop0_test"
 export WORKSHOP0_ADMIN_KEY="${WORKSHOP0_ADMIN_KEY:-phase11-local-gate-key-0123}"
 envval() { grep -E "^$1=" .env | tail -1 | cut -d= -f2- | tr -d '"'"'"; }      # .env values are unquoted or simply quoted
-export ANTHROPIC_API_KEY="$(envval ANTHROPIC_API_KEY)" ANTHROPIC_WORKSPACE_ID="$(envval ANTHROPIC_WORKSPACE_ID)"
-test -n "$ANTHROPIC_API_KEY" && test -n "$ANTHROPIC_WORKSPACE_ID"                      # BLOCKED (not skipped) without both
+export ROUTER0_BASE_URL="$(envval ROUTER0_BASE_URL)" ROUTER0_API_KEY="$(envval ROUTER0_API_KEY)"
+test -n "$ROUTER0_BASE_URL" && test -n "$ROUTER0_API_KEY"                              # BLOCKED (not skipped) without both
 export WORKSHOP0_GOOGLE_CLIENT_ID=test-client WORKSHOP0_GOOGLE_CLIENT_SECRET=test-secret
 export WORKSHOP0_OIDC_ISSUER=http://localhost:8099 WORKSHOP0_SESSION_SECRET="$(openssl rand -hex 32)"
 export WORKSHOP0_ADMIN_EMAILS=admin@example.test WORKSHOP0_BLOB_BACKEND=local
@@ -245,11 +237,11 @@ uv sync
 DATABASE_URL="$TEST_DATABASE_URL" uv run alembic upgrade head && DATABASE_URL="$TEST_DATABASE_URL" uv run alembic current | grep -q '^0010'   # 0010 = Phase 11e (opportunity slugs)
 uv run python tests/support/fake_oidc.py --port 8099 &                                 # real OIDC protocol, local issuer
 sleep 2
-uv run pytest tests/unit tests/integration -q                                          # incl. auth/, network/, storage/, ai/ (router0 provider via MockTransport), ai_network/ (REAL provider)
+uv run pytest tests/unit tests/integration -q                                          # incl. auth/, network/, storage/, ai/ (router0 provider via MockTransport), ai_network/ (REAL router0)
 ! uv run pytest tests/unit/ai tests/integration/ai_network -q -rs | grep -q SKIPPED   # real-key tests ran, none skipped
-! grep -rn --include='*.py' 'Anthropic(' src | grep -v '^src/workshop0/ai/anthropic_client.py:'   # one Anthropic construction site
+! grep -rnE --include='*.py' 'import anthropic|Anthropic\(' src                       # no Anthropic SDK: network AI goes through router0
 ! grep -rn --include='*.py' 'httpx.Client(' src/workshop0/ai | grep -v '^src/workshop0/ai/llm_client.py:'   # one router0 client construction site
-! grep -il openrouter src/workshop0/ai/{llm_client,anthropic_client,pricing,usage,profile_draft,opportunity_draft,shortlist_rank}.py   # network AI never uses OPENROUTER_API_KEY (it calls router0, which may itself route upstream to OpenRouter with the org's keys)
+! grep -il openrouter src/workshop0/ai/{llm_client,pricing,usage,profile_draft,opportunity_draft,shortlist_rank}.py   # network AI never uses OPENROUTER_API_KEY (it calls router0, which may itself route upstream to OpenRouter with the org's keys)
 (cd frontend && pnpm install && pnpm build)
 for p in signin network network/join network/me admin/network admin/network/trainer; do test -f "frontend/out/$p/index.html"; done
 grep -q '\.flex' frontend/out/_next/static/css/*.css && ! grep -q '@source' frontend/out/_next/static/css/*.css
@@ -277,7 +269,7 @@ Run this after the Phase 11 block, in the same shell with the same exports, and 
 ```bash
 DATABASE_URL="$TEST_DATABASE_URL" uv run alembic current | grep -q '^0010'
 uv run pytest tests/integration/test_migration.py tests/integration/test_partners_admin.py tests/integration/test_board_partner_link.py tests/integration/test_board_compensation.py tests/integration/test_board_leak.py tests/unit/test_opportunity_draft_guardrails.py -q
-! uv run pytest tests/integration/ai_network/test_opportunity_draft.py tests/integration/ai_network/test_opportunity_draft_api.py -q -rs | grep -q SKIPPED   # real provider (router0 or Anthropic), none skipped
+! uv run pytest tests/integration/ai_network/test_opportunity_draft.py tests/integration/ai_network/test_opportunity_draft_api.py -q -rs | grep -q SKIPPED   # real router0, none skipped
 uv run pytest tests/integration/ai_network/test_opportunity_draft.py tests/integration/ai_network/test_opportunity_draft_api.py -q          # zero failures
 ! grep -il openrouter src/workshop0/ai/opportunity_draft.py
 ! grep -nE 'Partner|partner_id|partners' src/workshop0/api/board_public.py           # public router never touches partners
@@ -315,7 +307,7 @@ Production is Cloud Run + Cloud SQL (project `ai-agent-boilerplate0`, region `us
 bash deploy/cloudrun/provision.sh
 ```
 
-The trainer network adds the CV bucket and the `workshop0-session-secret`, `workshop0-google-client-secret`, `workshop0-router0-api-key` (network AI via router0; created empty, see "Switching network AI to router0" in the runbook) and the fallback `workshop0-anthropic-api-key` / `workshop0-anthropic-workspace-id` secrets. It also adds the GitHub variables `WORKSHOP0_GOOGLE_CLIENT_ID` and `WORKSHOP0_ADMIN_EMAILS`. All of these are operator steps, covered in [deploy/RUNBOOK.md](deploy/RUNBOOK.md) "Trainer network secrets (Phase 11, operator step)".
+The trainer network adds the CV bucket and the `workshop0-session-secret`, `workshop0-google-client-secret`, `workshop0-router0-api-key` (network AI via router0) secrets. It also adds the GitHub variables `WORKSHOP0_GOOGLE_CLIENT_ID` and `WORKSHOP0_ADMIN_EMAILS`. All of these are operator steps, covered in [deploy/RUNBOOK.md](deploy/RUNBOOK.md) "Trainer network secrets (Phase 11, operator step)".
 
 Workshop mode keeps one instance warm (no cold start). Traffic always follows the latest revision, so a plain update is enough:
 
@@ -347,11 +339,9 @@ gcloud run services update workshop0 --region us-central1 --project ai-agent-boi
 | `WORKSHOP0_ADMIN_EMAILS` | no (P11) | `''` | Comma-separated, case-insensitive admin allowlist (verified Google emails only) |
 | `WORKSHOP0_BLOB_BACKEND` | no (P11) | `local` | CV storage: `local` (`data/blobs/`) or `gcs` |
 | `WORKSHOP0_GCS_BUCKET` | when `gcs` | — | CV bucket; `ai-agent-boilerplate0-workshop0-cvs` in production |
-| `ROUTER0_BASE_URL` | no | `""` | router0 gateway for network AI (production `https://api.router0.smalltech.in`). With `ROUTER0_API_KEY` set, network AI goes through router0 and the Anthropic values are ignored |
+| `ROUTER0_BASE_URL` | no | `""` | router0 gateway for network AI (production `https://api.router0.smalltech.in`). Network AI needs it and `ROUTER0_API_KEY`; without both, drafting is `skipped` and shortlists are "Ranked by rules", zero errors |
 | `ROUTER0_API_KEY` | no | — | router0 service token (`r0-sk-…`). Cloud Run: secret `workshop0-router0-api-key`; the deploy maps it and sets `ROUTER0_BASE_URL` only when it has an enabled version |
-| `ANTHROPIC_API_KEY` | no (P11) | — | Anthropic key for network AI (CV drafting), fallback when router0 is not configured. Absent: drafting `skipped`, zero errors (Cloud Run: secret `workshop0-anthropic-api-key`) |
-| `ANTHROPIC_WORKSPACE_ID` | with the key (P11) | — | Sent as header `anthropic-workspace-id` on every Anthropic request; key set and this empty means network AI is unavailable, plus an `ai.network_misconfigured` WARNING (Cloud Run: secret `workshop0-anthropic-workspace-id`) |
-| `WORKSHOP0_AI_NETWORK_MODEL` | no (P11) | `claude-sonnet-5-5` | Claude model for CV extraction, opportunity drafting and ranking (sent verbatim to router0 or Anthropic) |
+| `WORKSHOP0_AI_NETWORK_MODEL` | no (P11) | `claude-sonnet-5-5` | Claude model for CV extraction, opportunity drafting and ranking (sent verbatim to router0) |
 | `WORKSHOP0_AI_NETWORK_FAST_MODEL` | no (P11) | `claude-haiku-5-5` | Claude model for cheap calls (only the client's real-key smoke tests in Phase 11) |
 | `WORKSHOP0_CRON_KEY` | no (P13) | — | Shared key for `POST /api/cron/weekly-digest` (`X-Cron-Key` header). Unset: the endpoint answers 404 and the digest does not run (Cloud Run: optional secret `workshop0-cron-key`) |
 

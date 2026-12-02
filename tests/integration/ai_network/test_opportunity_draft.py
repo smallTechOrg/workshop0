@@ -3,9 +3,9 @@
 * REAL `claude-sonnet-5-5` drafts of the five committed forwarded posts under
   `tests/fixtures/opportunity_posts/`, asserted against each `<name>.expected.json`, incl. the
   prompt-injection post. Partners `Zenvia Learning Pvt Ltd` ("A Pune edtech") and `Globex` are
-  seeded. Real-key tests skip only when ANTHROPIC_API_KEY / ANTHROPIC_WORKSPACE_ID are genuinely
+  seeded. Real-key tests skip only when ROUTER0_BASE_URL / ROUTER0_API_KEY are genuinely
   absent (the phase gate asserts presence first and greps for SKIPPED).
-* Failure paths on the real PostgreSQL DB: keyless / key-without-workspace -> 503 and no usage
+* Failure paths on the real PostgreSQL DB: keyless / key-without-base-URL -> 503 and no usage
   row; guardrail rejection -> 502 with the spent call's row; `LLMError` -> 502, no row.
 
 Key values are never printed.
@@ -66,7 +66,7 @@ def partner_ids() -> dict[str, int]:
 @pytest.fixture
 def real_ai():
     if not llm_client.is_available():
-        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
+        pytest.skip("network AI needs ROUTER0_BASE_URL and ROUTER0_API_KEY for real-gateway tests")
     llm_client.reset_client()
     yield
     llm_client.reset_client()
@@ -273,7 +273,7 @@ def _llm(content: dict[str, Any]) -> LLMResult:
     return LLMResult(content=content, prompt_tokens=900, completion_tokens=120, cost_usd=pricing.cost_usd(model, 900, 120), latency_ms=500, model=model)
 
 
-@pytest.mark.parametrize("which", ["key", "workspace"])
+@pytest.mark.parametrize("which", ["key", "base_url"])
 def test_unavailable_network_ai_is_503_without_usage(network_ai_disabled, partner_ids, which):
     network_ai_disabled(which=which)
     with pytest.raises(HTTPException) as exc:

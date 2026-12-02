@@ -11,9 +11,8 @@ name: CI
 #   - throwaway sign-in settings (test client id/secret, a per-run generated
 #     session secret, admin allowlist, local blob store). None of these are real
 #     credentials; the session secret is generated per run and masked.
-#   - Network AI: ROUTER0_API_KEY (a router0 service token; ROUTER0_BASE_URL is
-#     set only when it is present) or the legacy ANTHROPIC_API_KEY /
-#     ANTHROPIC_WORKSPACE_ID pair come from GitHub secrets when present. When either is absent the real-key tests take their guarded
+#   - ROUTER0_API_KEY (a router0 service token) comes from an optional GitHub
+#     secret; ROUTER0_BASE_URL is set only when it is present. When either is absent the real-key tests take their guarded
 #     pytest.skip (CI only). The local gate forbids skips; here the
 #     "none skipped" assertion runs only when both secrets are present.
 
@@ -36,8 +35,6 @@ env:
   # Real-key network AI (guarded): empty when the secrets are not configured.
   ROUTER0_API_KEY: ${{ secrets.ROUTER0_API_KEY }}
   ROUTER0_BASE_URL: ${{ secrets.ROUTER0_API_KEY != '' && 'https://api.router0.smalltech.in' || '' }}
-  ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
-  ANTHROPIC_WORKSPACE_ID: ${{ secrets.ANTHROPIC_WORKSPACE_ID }}
 
 jobs:
   backend:
@@ -72,12 +69,12 @@ jobs:
           SECRET="$(openssl rand -hex 32)"
           echo "::add-mask::${SECRET}"
           echo "WORKSHOP0_SESSION_SECRET=${SECRET}" >> "$GITHUB_ENV"
-          if { [ -n "${ROUTER0_API_KEY:-}" ] && [ -n "${ROUTER0_BASE_URL:-}" ]; } || { [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "${ANTHROPIC_WORKSPACE_ID:-}" ]; }; then
+          if [ -n "${ROUTER0_API_KEY:-}" ] && [ -n "${ROUTER0_BASE_URL:-}" ]; then
             echo "NETWORK_AI_KEYS=present" >> "$GITHUB_ENV"
-            echo "network AI credentials: present (real-key tests run)"
+            echo "router0 key + base URL: present (real-key tests run)"
           else
             echo "NETWORK_AI_KEYS=absent" >> "$GITHUB_ENV"
-            echo "::warning::no network AI secret (ROUTER0_API_KEY, or the ANTHROPIC pair) set: real-key network AI tests will skip (CI only; the local gate forbids skips)."
+            echo "::warning::ROUTER0_API_KEY secret not set: real-key network AI tests will skip (CI only; the local gate forbids skips)."
           fi
       - name: Migrations apply cleanly (PostgreSQL) and reach the latest revision (head)
         run: |
@@ -105,21 +102,24 @@ jobs:
           set -euo pipefail
           OUT="$(uv run pytest tests/unit/ai tests/integration/ai_network -q -rs)"
           echo "$OUT" | tail -20
-          # The Anthropic-direct client tests need the Anthropic pair itself; with only router0 they skip.
-          if echo "$OUT" | grep SKIPPED | grep -v 'test_anthropic_client.py' | grep -q .; then
-            echo "real-key network AI tests were skipped although credentials are set" >&2
+          if echo "$OUT" | grep -q SKIPPED; then
+            echo "real-key network AI tests were skipped although the router0 key is set" >&2
             exit 1
           fi
       - name: Network AI static guards
         run: |
           set -euo pipefail
           # Note: a `!`-negated command never trips `set -e`, so each guard fails explicitly.
-          # One Anthropic client construction site.
-          if grep -rn --include='*.py' 'Anthropic(' src | grep -v '^src/workshop0/ai/anthropic_client.py:'; then
-            echo "Anthropic( constructed outside src/workshop0/ai/anthropic_client.py" >&2; exit 1
+          # Network AI goes only through router0: no Anthropic SDK left in src/.
+          if grep -rn --include='*.py' -E 'import anthropic|Anthropic\(' src; then
+            echo "the Anthropic SDK is used in src/ (network AI goes through router0)" >&2; exit 1
           fi
-          # Network AI never uses OpenRouter.
-          if grep -il openrouter src/workshop0/ai/{anthropic_client,pricing,usage,profile_draft}.py; then
+          # One router0 client construction site.
+          if grep -rn --include='*.py' 'httpx.Client(' src/workshop0/ai | grep -v '^src/workshop0/ai/llm_client.py:'; then
+            echo "httpx.Client( constructed outside src/workshop0/ai/llm_client.py" >&2; exit 1
+          fi
+          # Network AI never uses OPENROUTER_API_KEY.
+          if grep -il openrouter src/workshop0/ai/{llm_client,pricing,usage,profile_draft,opportunity_draft,shortlist_rank}.py; then
             echo "network AI modules reference OpenRouter" >&2; exit 1
           fi
       - name: Stop the OIDC test issuer
@@ -206,11 +206,11 @@ jobs:
           SECRET="$(openssl rand -hex 32)"
           echo "::add-mask::${SECRET}"
           echo "WORKSHOP0_SESSION_SECRET=${SECRET}" >> "$GITHUB_ENV"
-          if { [ -n "${ROUTER0_API_KEY:-}" ] && [ -n "${ROUTER0_BASE_URL:-}" ]; } || { [ -n "${ANTHROPIC_API_KEY:-}" ] && [ -n "${ANTHROPIC_WORKSPACE_ID:-}" ]; }; then
+          if [ -n "${ROUTER0_API_KEY:-}" ] && [ -n "${ROUTER0_BASE_URL:-}" ]; then
             echo "NETWORK_AI_KEYS=present" >> "$GITHUB_ENV"
           else
             echo "NETWORK_AI_KEYS=absent" >> "$GITHUB_ENV"
-            echo "::warning::no network AI secret (ROUTER0_API_KEY, or the ANTHROPIC pair) set: the server boots with network AI unavailable (CV drafting is 'skipped')."
+            echo "::warning::ROUTER0_API_KEY secret not set: the server boots with network AI unavailable (CV drafting is 'skipped')."
           fi
       - name: Start the local OIDC test issuer (:8099)
         run: |

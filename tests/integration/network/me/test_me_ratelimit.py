@@ -16,7 +16,7 @@ from src.workshop0.db.session import create_db_session
 
 @pytest.fixture
 def no_drafting(monkeypatch):
-    """The limiter is the subject here, not the drafter: record instead of calling Anthropic."""
+    """The limiter is the subject here, not the drafter: record instead of calling router0."""
     from src.workshop0.ai import profile_draft
 
     ran: list[int] = []
