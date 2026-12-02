@@ -10,7 +10,7 @@ from sqlalchemy.orm import Session
 from src.workshop0.db.models import AiUsage
 
 if TYPE_CHECKING:
-    from src.workshop0.ai.anthropic_client import LLMResult
+    from src.workshop0.ai.llm_client import LLMResult
 
 log = structlog.get_logger("workshop0")
 

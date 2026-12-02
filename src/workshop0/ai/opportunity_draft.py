@@ -1,7 +1,7 @@
 """Opportunity drafter: a forwarded partner post -> guarded editor pre-fill
 (spec/agent.md §Opportunity drafter).
 
-Deterministic preparation -> one structured-output call (`call_json`, no tools) -> deterministic
+Deterministic preparation -> one JSON-output call (`llm_client.call_json`, no tools) -> deterministic
 guardrails. The draft is only a pre-fill the admin reviews (Human-in-the-Loop): this module never
 creates, saves or publishes a listing, and writes nothing but the one `ai_usage` row.
 
@@ -25,8 +25,8 @@ import structlog
 from sqlalchemy import select
 from sqlalchemy.orm import Session
 
-from src.workshop0.ai import anthropic_client
-from src.workshop0.ai.anthropic_client import LLMError, LLMResult, LLMUnavailable
+from src.workshop0.ai import llm_client
+from src.workshop0.ai.llm_client import LLMError, LLMResult, LLMUnavailable
 from src.workshop0.ai.profile_draft import TopicRef
 from src.workshop0.api._common import api_error
 from src.workshop0.services.locations import CITY_MAX, COUNTRY_MAX, LOCATIONS_MAX, collapse, location_key
@@ -148,7 +148,7 @@ def build_user_prompt(
 
 
 def build_input_schema(topics: list[TopicRef]) -> dict[str, Any]:
-    """The structured-output JSON Schema (agent.md §Opportunity drafter step 2, §Schema rules).
+    """The output JSON Schema (agent.md §Opportunity drafter step 2, §Schema rules).
 
     Every property is required; optional values are nullable types; enums allow null. No length
     or count limits — the guardrails enforce them (`normalize_schema` adds
@@ -508,7 +508,7 @@ def draft_opportunity(
     OpportunityDraftRejected."""
     from src.workshop0.config.settings import get_settings
 
-    result = anthropic_client.call_json(
+    result = llm_client.call_json(
         system=_prompt("system"),
         user=build_user_prompt(
             text,

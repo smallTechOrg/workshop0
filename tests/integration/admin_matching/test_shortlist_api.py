@@ -5,7 +5,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import func, select
 
-from src.workshop0.config.settings import get_settings
+from src.workshop0.ai import llm_client
 from src.workshop0.db.models import AiUsage, MatchSuggestion
 from src.workshop0.db.session import create_db_session
 from src.workshop0.services import ratelimit
@@ -75,9 +75,8 @@ def test_rate_limited_after_20_runs_per_hour_with_no_ranking(client, admin_heade
 
 
 def test_real_post_returns_ai_ranking_cost_equal_to_the_usage_row(client, admin_headers):
-    settings = get_settings()
-    if not (settings.anthropic_api_key.strip() and settings.anthropic_workspace_id.strip()):
-        pytest.skip("ANTHROPIC_API_KEY and ANTHROPIC_WORKSPACE_ID are required for real-API tests")
+    if not llm_client.is_available():
+        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
     pool = _seed()
     url = f"/api/admin/opportunities/{pool.opportunity_id}/shortlist"
     data = client.post(url, headers=admin_headers).json()["data"]

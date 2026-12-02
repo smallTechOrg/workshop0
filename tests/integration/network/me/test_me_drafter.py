@@ -13,7 +13,7 @@ import pytest
 from me_helpers import fixture_path, poll_draft
 from sqlalchemy import select
 
-from src.workshop0.ai import pricing
+from src.workshop0.ai import llm_client, pricing
 from src.workshop0.config.settings import get_settings
 from src.workshop0.db.models import AiUsage, CvDocument, Topic
 from src.workshop0.db.session import create_db_session
@@ -24,9 +24,8 @@ RATE_WORDS = re.compile(r"(₹|\bINR\b|\bUSD\b|\$\s?\d|per (hour|day)|/hr\b|day 
 
 @pytest.fixture(autouse=True)
 def _real_keys():
-    settings = get_settings()
-    if not (settings.anthropic_api_key and settings.anthropic_workspace_id):
-        pytest.skip("ANTHROPIC_API_KEY / ANTHROPIC_WORKSPACE_ID absent — the gate refuses to run without both")
+    if not llm_client.is_available():
+        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
 
 
 # (fixture globs, how it is sent, the expected slugs — at least two must be drafted)

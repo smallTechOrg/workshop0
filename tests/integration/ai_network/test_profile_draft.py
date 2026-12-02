@@ -28,8 +28,8 @@ import pytest
 from sqlalchemy import func, select, update
 from structlog.testing import capture_logs
 
-from src.workshop0.ai import anthropic_client, pricing, profile_draft
-from src.workshop0.ai.anthropic_client import LLMError, LLMResult, LLMUnavailable
+from src.workshop0.ai import llm_client, pricing, profile_draft
+from src.workshop0.ai.llm_client import LLMError, LLMResult, LLMUnavailable
 from src.workshop0.ai.profile_draft import (
     PROFILE_INPUT_KEYS,
     DraftRejected,
@@ -364,7 +364,7 @@ def test_schema_follows_structured_output_rules():
     assert schema["properties"]["rate"]["properties"]["unit"]["enum"] == ["hour", "day", "course", "month", None]
     slug = schema["properties"]["topics"]["items"]["properties"]["slug"]
     assert slug["enum"] == [t.slug for t in TOPICS]
-    strict = anthropic_client.strict_schema(schema)
+    strict = llm_client.strict_schema(schema)
     assert all(node["additionalProperties"] is False for node in _object_nodes(strict))
 
 
@@ -375,7 +375,7 @@ def test_draft_profile_makes_one_structured_call_with_the_spec_parameters(monkey
         calls.append(kwargs)
         return _llm(_content(links={"linkedin": "https://www.linkedin.com/in/asha-kumar", "github": None, "website": None}))
 
-    monkeypatch.setattr(anthropic_client, "call_json", fake_call_json)
+    monkeypatch.setattr(llm_client, "call_json", fake_call_json)
     result = draft_profile(CV, TOPICS)
 
     assert len(calls) == 1
@@ -393,7 +393,7 @@ def test_draft_profile_makes_one_structured_call_with_the_spec_parameters(monkey
 
 def test_draft_profile_raises_rejected_with_the_spent_call(monkeypatch):
     spent = _llm(_content(headline="", past_work=[], topics=[]))
-    monkeypatch.setattr(anthropic_client, "call_json", lambda **_: spent)
+    monkeypatch.setattr(llm_client, "call_json", lambda **_: spent)
     with pytest.raises(DraftRejected) as caught:
         draft_profile(CV, TOPICS)
     assert caught.value.llm is spent
@@ -442,10 +442,10 @@ def test_unavailable_network_ai_is_skipped_without_usage(make_user, network_ai_d
         sent.append(True)
         raise AssertionError("no Anthropic client may be built when network AI is unavailable")
 
-    monkeypatch.setattr(anthropic_client, "get_client", recording_client)
+    monkeypatch.setattr(llm_client, "get_client", recording_client)
     cv_id = _make_cv(make_user, CV)
 
-    assert anthropic_client.is_available() is False
+    assert llm_client.is_available() is False
     with pytest.raises(LLMUnavailable):
         draft_profile(CV, TOPICS)
     run_profile_draft(cv_id)
@@ -459,7 +459,7 @@ def test_llm_error_fails_without_usage_and_logs_cause(make_user, monkeypatch):
     def failing(**_: Any) -> LLMResult:
         raise LLMError("http_529", "overloaded", status=529, request_id="req_test123")
 
-    monkeypatch.setattr(anthropic_client, "call_json", failing)
+    monkeypatch.setattr(llm_client, "call_json", failing)
     cv_id = _make_cv(make_user, CV)
     configure_logging("INFO")
     with capture_logs() as events:
@@ -476,7 +476,7 @@ def test_llm_error_fails_without_usage_and_logs_cause(make_user, monkeypatch):
 
 def test_guardrail_rejection_fails_but_records_the_spend(make_user, monkeypatch):
     spent = _llm(_content(headline="", topics=[], past_work=[]), tokens=(2000, 150))
-    monkeypatch.setattr(anthropic_client, "call_json", lambda **_: spent)
+    monkeypatch.setattr(llm_client, "call_json", lambda **_: spent)
     cv_id = _make_cv(make_user, CV)
     run_profile_draft(cv_id)
 
@@ -493,7 +493,7 @@ def test_unexpected_error_never_leaves_the_cv_pending(make_user, monkeypatch):
     def boom(**_: Any) -> LLMResult:
         raise RuntimeError("bug")
 
-    monkeypatch.setattr(anthropic_client, "call_json", boom)
+    monkeypatch.setattr(llm_client, "call_json", boom)
     cv_id = _make_cv(make_user, CV)
     run_profile_draft(cv_id)  # must not raise
     assert _cv_row(cv_id) == ("failed", None)
@@ -501,7 +501,7 @@ def test_unexpected_error_never_leaves_the_cv_pending(make_user, monkeypatch):
 
 
 def test_missing_cv_document_is_a_noop(monkeypatch):
-    monkeypatch.setattr(anthropic_client, "call_json", lambda **_: pytest.fail("no call for a missing CV"))
+    monkeypatch.setattr(llm_client, "call_json", lambda **_: pytest.fail("no call for a missing CV"))
     run_profile_draft(987654)
     assert _usage_rows() == []
 
@@ -523,7 +523,7 @@ def test_stale_draft_never_overwrites_a_replaced_cv(make_user, monkeypatch):
             cv.draft_json = None
         return spent
 
-    monkeypatch.setattr(anthropic_client, "call_json", slow_call)
+    monkeypatch.setattr(llm_client, "call_json", slow_call)
     run_profile_draft(cv_id)
 
     assert _cv_row(cv_id) == ("pending", None)  # the new CV's own draft owns the row
@@ -531,7 +531,7 @@ def test_stale_draft_never_overwrites_a_replaced_cv(make_user, monkeypatch):
     assert row.cv_document_id == cv_id
 
     # The new CV's own draft then lands normally.
-    monkeypatch.setattr(anthropic_client, "call_json", lambda **_: _llm(_content(headline="New CV headline")))
+    monkeypatch.setattr(llm_client, "call_json", lambda **_: _llm(_content(headline="New CV headline")))
     run_profile_draft(cv_id)
     status, draft = _cv_row(cv_id)
     assert status == "ready" and draft["headline"] == "New CV headline"
@@ -547,7 +547,7 @@ def test_only_active_topics_are_offered_and_kept(make_user, monkeypatch):
         seen.update(kwargs)
         return _llm(_content(topics=[{"slug": "python", "level": "expert"}, {"slug": "generative-ai", "level": "advanced"}]))
 
-    monkeypatch.setattr(anthropic_client, "call_json", fake)
+    monkeypatch.setattr(llm_client, "call_json", fake)
     cv_id = _make_cv(make_user, CV)
     run_profile_draft(cv_id)
 
@@ -565,13 +565,11 @@ def test_only_active_topics_are_offered_and_kept(make_user, monkeypatch):
 
 @pytest.fixture
 def real_ai():
-    settings = get_settings()
-    if not (settings.anthropic_api_key.strip() and settings.anthropic_workspace_id.strip()):
-        # agent.md §Testing: skip only when genuinely absent; the gate asserts presence first.
-        pytest.skip("ANTHROPIC_API_KEY and ANTHROPIC_WORKSPACE_ID are required for real-API tests")
-    anthropic_client.reset_client()
+    if not llm_client.is_available():
+        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
+    llm_client.reset_client()
     yield
-    anthropic_client.reset_client()
+    llm_client.reset_client()
 
 
 def _fixture_text(name: str) -> tuple[str, str]:

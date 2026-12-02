@@ -36,6 +36,7 @@ DBINIT_IMAGE="docker.io/library/python:3.12-slim"
 CV_BUCKET="${CV_BUCKET:-${PROJECT_ID}-workshop0-cvs}"
 SECRETS=(workshop0-database-url workshop0-openrouter-api-key workshop0-admin-key
          workshop0-session-secret workshop0-google-client-secret
+         workshop0-router0-api-key
          workshop0-anthropic-api-key workshop0-anthropic-workspace-id
          workshop0-smtp-password workshop0-cron-key)
 
@@ -212,6 +213,7 @@ val_openrouter() { source_value OPENROUTER_API_KEY; }
 val_adminkey()   { source_value WORKSHOP0_ADMIN_KEY; }
 val_session()    { openssl rand -hex 32; }   # generated; goes straight into the pipe
 val_google()     { source_value WORKSHOP0_GOOGLE_CLIENT_SECRET; }
+val_router0_key()         { source_value ROUTER0_API_KEY; }
 val_anthropic_key()       { source_value ANTHROPIC_API_KEY; }
 val_anthropic_workspace() { source_value ANTHROPIC_WORKSPACE_ID; }
 val_smtp_password()       { source_value WORKSHOP0_SMTP_PASSWORD; }
@@ -238,6 +240,7 @@ put_secret workshop0-openrouter-api-key val_openrouter
 put_secret workshop0-admin-key val_adminkey
 put_secret workshop0-session-secret val_session
 put_optional_secret workshop0-google-client-secret WORKSHOP0_GOOGLE_CLIENT_SECRET val_google
+put_optional_secret workshop0-router0-api-key ROUTER0_API_KEY val_router0_key
 put_optional_secret workshop0-anthropic-api-key ANTHROPIC_API_KEY val_anthropic_key
 put_optional_secret workshop0-anthropic-workspace-id ANTHROPIC_WORKSPACE_ID val_anthropic_workspace
 put_optional_secret workshop0-smtp-password WORKSHOP0_SMTP_PASSWORD val_smtp_password
@@ -256,6 +259,7 @@ bind_secret() { # secret member role label
 optional_secret_key() {
   case "$1" in
     workshop0-google-client-secret)   echo WORKSHOP0_GOOGLE_CLIENT_SECRET ;;
+    workshop0-router0-api-key)        echo ROUTER0_API_KEY ;;
     workshop0-anthropic-api-key)      echo ANTHROPIC_API_KEY ;;
     workshop0-anthropic-workspace-id) echo ANTHROPIC_WORKSPACE_ID ;;
     workshop0-smtp-password)          echo WORKSHOP0_SMTP_PASSWORD ;;

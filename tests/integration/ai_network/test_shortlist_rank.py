@@ -7,8 +7,8 @@ from decimal import Decimal
 import pytest
 from sqlalchemy import select
 
-from src.workshop0.ai import anthropic_client, shortlist_rank
-from src.workshop0.ai.anthropic_client import LLMError
+from src.workshop0.ai import llm_client, shortlist_rank
+from src.workshop0.ai.llm_client import LLMError
 from src.workshop0.config.settings import get_settings
 from src.workshop0.db.models import AiUsage, MatchSuggestion, Opportunity
 from src.workshop0.db.session import create_db_session
@@ -18,12 +18,11 @@ from tests.fixtures.network_pool import make_listing, make_profile, seed_pool, s
 
 @pytest.fixture
 def real_ai():
-    settings = get_settings()
-    if not (settings.anthropic_api_key.strip() and settings.anthropic_workspace_id.strip()):
-        pytest.skip("ANTHROPIC_API_KEY and ANTHROPIC_WORKSPACE_ID are required for real-API tests")
-    anthropic_client.reset_client()
+    if not llm_client.is_available():
+        pytest.skip("network AI needs ROUTER0_BASE_URL + ROUTER0_API_KEY or ANTHROPIC_API_KEY + ANTHROPIC_WORKSPACE_ID")
+    llm_client.reset_client()
     yield
-    anthropic_client.reset_client()
+    llm_client.reset_client()
 
 
 def _usage(session) -> list[AiUsage]:
@@ -91,8 +90,8 @@ def test_llm_error_falls_back_to_rules_without_raising(monkeypatch):
     def boom(**_kw):
         raise LLMError("http_500", "upstream", status=500)
 
-    monkeypatch.setattr(anthropic_client, "is_available", lambda: True)
-    monkeypatch.setattr(anthropic_client, "call_json", boom)
+    monkeypatch.setattr(llm_client, "is_available", lambda: True)
+    monkeypatch.setattr(llm_client, "call_json", boom)
     with create_db_session() as session:
         pool = seed_pool(session)
         run = shortlist_rank.run_shortlist(session, pool.opportunity_id)

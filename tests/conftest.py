@@ -487,8 +487,9 @@ def signed_in_client(app):
 @pytest.fixture
 def network_ai_disabled(monkeypatch):
     """Factory `network_ai_disabled(which="key"|"workspace")`: blanks ANTHROPIC_API_KEY
-    or ANTHROPIC_WORKSPACE_ID for this test and drops the cached Anthropic client. The ONLY
-    sanctioned keyless switch — `.env` holds real keys."""
+    or ANTHROPIC_WORKSPACE_ID for this test, always blanks ROUTER0_API_KEY too (so neither
+    provider is configured) and drops the cached clients. The ONLY sanctioned keyless
+    switch — `.env` holds real keys."""
 
     def _disable(which: str = "key") -> None:
         fields = {"key": "anthropic_api_key", "workspace": "anthropic_workspace_id"}
@@ -499,9 +500,13 @@ def network_ai_disabled(monkeypatch):
         from src.workshop0.config.settings import get_settings
 
         # env wins over .env if settings are rebuilt mid-test; setattr covers the live instance
-        monkeypatch.setenv(field.upper(), "")
-        monkeypatch.setattr(get_settings(), field, "")
+        for name in (field, "router0_api_key"):
+            monkeypatch.setenv(name.upper(), "")
+            monkeypatch.setattr(get_settings(), name, "")
         anthropic_client.reset_client()
+        from src.workshop0.ai import llm_client
+
+        llm_client.reset_client()
 
     yield _disable
     from src.workshop0.ai import anthropic_client
