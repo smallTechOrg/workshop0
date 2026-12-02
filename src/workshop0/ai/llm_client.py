@@ -38,8 +38,9 @@ DEFAULT_TIMEOUT_S = 30.0  # client default; every call_json passes its own timeo
 REASK_SUFFIX = "Respond only with a JSON object that matches the schema."
 SCHEMA_INSTRUCTIONS = (
     "Output format: reply with exactly one JSON object and nothing else (no prose, no code "
-    "fences). It must match this JSON Schema; include every property, use null where a "
-    "value is unknown, and add no other keys:"
+    "fences). It must match this JSON Schema exactly: include every property with the type "
+    "the schema gives it, use null for an unknown value only where the schema allows null "
+    "(otherwise give your best value of the required type), and add no other keys:"
 )
 
 
