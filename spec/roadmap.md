@@ -11,7 +11,7 @@ Ground-up rebuild. The old `src/` and `frontend/` are **removed at scaffold**; n
 | 1 | Core live loop (create, join, milestones, live dashboard, manual help desk) | delivered |
 | 2 | Facilitator command & proactive intelligence | delivered |
 | 3 | Lifecycle, templates & re-run | delivered |
-| 4 | AI help-desk (OpenRouter) | specified, not built (deferred) — see the code-truth note below |
+| 4 | AI help-desk (router0) | specified, not built (deferred) — see the code-truth note below |
 | 5 | Docker + CI/CD (VM path, since retired) | delivered |
 | 6 | Public landing page & self-service creation | delivered |
 | 7 | Cloud Run + Cloud SQL (fresh database) | delivered |
@@ -26,7 +26,7 @@ Ground-up rebuild. The old `src/` and `frontend/` are **removed at scaffold**; n
 | 13 | Alerts & digest, public directory, workshop tie-in (C17–C19) | specified — reconciled with the code at head `0011` on 2026-11-10; builds as migration `0012` |
 | 13b | Sitemap & page-head SEO: final (200) URLs in `/sitemap.xml` plus the landing page, robots for private pages, head metadata for landing, board and directory (C5/C10/C18 extended; SMA-26) | built — awaiting the human test (no migration) |
 
-> **Code truth — Phase 4 (verified 2026-11-10 by grepping `src/`):** the help-desk pipeline is not in code. `src/workshop0/ai/` exists but holds only the **Anthropic**-backed network AI (Phases 11–12); there is no help-desk module (no OpenRouter client, no `run_help_desk`) and no `POST /api/f/{t}/ai` or `/api/p/{token}/help/{id}/escalate` routes. Groundwork only: the `openrouter_api_key` setting, `help_request.ai_state`, `ai_usage.purpose = triage_answer`, `ai_enabled` in the facilitator payload, and the startup key-presence log. Phases 10–13 neither build nor depend on it.
+> **Code truth — Phase 4 (verified 2026-11-10 by grepping `src/`):** the help-desk pipeline is not in code. `src/workshop0/ai/` exists but holds only the **Anthropic**-backed network AI (Phases 11–12); there is no help-desk module (no help-desk client, no `run_help_desk`) and no `POST /api/f/{t}/ai` or `/api/p/{token}/help/{id}/escalate` routes. Groundwork only: `help_request.ai_state`, `ai_usage.purpose = triage_answer`, `ai_enabled` in the facilitator payload, and the startup router0 key-presence log. The help-desk will call router0 (2026-12 decision; OpenRouter removed). Phases 10–13 neither build nor depend on it.
 
 > **Provider change (2026-12):** network AI now goes through the router0 gateway (`ROUTER0_BASE_URL` + `ROUTER0_API_KEY`; agent.md §Provider). The Phase 11–13 gate blocks below are the historical record and still name the retired Anthropic path (`ANTHROPIC_*`, `anthropic_client.py`); the current gate commands are in README.md.
 
@@ -124,14 +124,14 @@ The e2e smoke covers the full loop against the live single-origin app: create wo
 
 | Slice | Owns |
 |---|---|
-| **S1 ai-pipeline** | `src/workshop0/ai/**` (pipeline, context, corpus, openrouter client, prompts), `tests/integration/ai/**`, corpus migration (`alembic/versions/` addition) |
+| **S1 ai-pipeline** | `src/workshop0/ai/**` (pipeline, context, corpus, prompts; LLM calls via `llm_client.py`), `tests/integration/ai/**`, corpus migration (`alembic/versions/` addition) |
 | **S2 backend-api** | `src/workshop0/api/**` (toggle/spend/escalate endpoints, BackgroundTask hookup in participant help POST), `src/workshop0/services/snapshots.py` (spend + AI fields), `tests/unit/**` + non-AI integration additions |
 | **S3 frontend** | `frontend/**` — AI badge + escalate on tracker; draft-review block, context disclosure, spend card, AI toggle (replacing stubs) |
 | **S4 e2e** | `tests/e2e/**` additions (AI auto-answer flow, escalation, air-gapped run) |
 
-**Gate (repo root; requires the real `OPENROUTER_API_KEY` in `.env` — the gate is BLOCKED, not skipped, without it):** `uv run alembic upgrade head && uv run alembic current` · `uv run pytest tests/unit tests/integration -q` (now includes `tests/integration/ai` against the **real OpenRouter API**; the similarity fixture seeds 25+ resolved requests across ≥3 workshops with exactly one strong match asserted at rank 1 — per agent.md §Testing) · `(cd frontend && pnpm build)` · server up → `pnpm exec playwright test tests/e2e --reporter=line` (includes the real-key auto-answer journey **and** the keyless air-gapped journey with zero errors and zero AI chrome).
+**Gate (repo root; requires the real `ROUTER0_API_KEY` + `ROUTER0_BASE_URL` in `.env` — the gate is BLOCKED, not skipped, without it):** `uv run alembic upgrade head && uv run alembic current` · `uv run pytest tests/unit tests/integration -q` (now includes `tests/integration/ai` against the **real router0 API**; the similarity fixture seeds 25+ resolved requests across ≥3 workshops with exactly one strong match asserted at rank 1 — per agent.md §Testing) · `(cd frontend && pnpm build)` · server up → `pnpm exec playwright test tests/e2e --reporter=line` (includes the real-key auto-answer journey **and** the keyless air-gapped journey with zero errors and zero AI chrome).
 
-**How the user tests it:** with `OPENROUTER_API_KEY` set: toggle AI on → as a participant, ask something answered by the milestone content → an **AI-badged** answer appears in seconds → tap **Get a human** → request returns to the queue flagged, AI answer still visible → in the queue, expand **Context the AI used** → see progress/milestone/similar-resolutions exactly → ask something ambiguous → a violet **draft** waits in the queue; edit and send it → spend card shows real dollars. Then remove the key, restart: everything works, AI surfaces show a labelled off state, zero errors anywhere.
+**How the user tests it:** with `ROUTER0_API_KEY` + `ROUTER0_BASE_URL` set: toggle AI on → as a participant, ask something answered by the milestone content → an **AI-badged** answer appears in seconds → tap **Get a human** → request returns to the queue flagged, AI answer still visible → in the queue, expand **Context the AI used** → see progress/milestone/similar-resolutions exactly → ask something ambiguous → a violet **draft** waits in the queue; edit and send it → spend card shows real dollars. Then remove the key, restart: everything works, AI surfaces show a labelled off state, zero errors anywhere.
 
 ---
 

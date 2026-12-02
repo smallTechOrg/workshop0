@@ -111,7 +111,7 @@ ROUTER0_BASE_URL=https://api.router0.smalltech.in
 ROUTER0_API_KEY=<a router0 service token, r0-sk-...>
 ```
 
-Network AI never uses `OPENROUTER_API_KEY`, which stays the workshop help-desk's key. Drafting is skipped unless **both** values are set; with only one, the app makes no call and logs one `ai.router0_misconfigured` WARNING at startup. Check the `app.startup` log line: `network_ai_provider` is `router0` (or null), next to `router0_key_present` and `router0_base_url`.
+router0 is workshop0's only LLM provider; it holds no other provider key. Drafting is skipped unless **both** values are set; with only one, the app makes no call and logs one `ai.router0_misconfigured` WARNING at startup. Check the `app.startup` log line: `network_ai_provider` is `router0` (or null), next to `router0_key_present` and `router0_base_url`.
 
 Then build and run as usual: `(cd frontend && pnpm build)`, `uv run python -m src`, and open **http://localhost:8001/opportunities** → **Join our network**.
 
@@ -241,7 +241,7 @@ uv run pytest tests/unit tests/integration -q                                   
 ! uv run pytest tests/unit/ai tests/integration/ai_network -q -rs | grep -q SKIPPED   # real-key tests ran, none skipped
 ! grep -rnE --include='*.py' 'import anthropic|Anthropic\(' src                       # no Anthropic SDK: network AI goes through router0
 ! grep -rn --include='*.py' 'httpx.Client(' src/workshop0/ai | grep -v '^src/workshop0/ai/llm_client.py:'   # one router0 client construction site
-! grep -il openrouter src/workshop0/ai/{llm_client,pricing,usage,profile_draft,opportunity_draft,shortlist_rank}.py   # network AI never uses OPENROUTER_API_KEY (it calls router0, which may itself route upstream to OpenRouter with the org's keys)
+! grep -il openrouter src/workshop0/ai/{llm_client,pricing,usage,profile_draft,opportunity_draft,shortlist_rank}.py   # network AI calls router0 only
 (cd frontend && pnpm install && pnpm build)
 for p in signin network network/join network/me admin/network admin/network/trainer; do test -f "frontend/out/$p/index.html"; done
 grep -q '\.flex' frontend/out/_next/static/css/*.css && ! grep -q '@source' frontend/out/_next/static/css/*.css
@@ -303,7 +303,7 @@ Production is Cloud Run + Cloud SQL (project `ai-agent-boilerplate0`, region `us
 
 ```bash
 # from the repo root — one-time, idempotent provisioning (operator must be gcloud-authenticated;
-# WORKSHOP0_ADMIN_KEY and OPENROUTER_API_KEY are read from the environment or .env, never echoed)
+# WORKSHOP0_ADMIN_KEY (and optional ROUTER0_API_KEY) are read from the environment or .env, never echoed)
 bash deploy/cloudrun/provision.sh
 ```
 
@@ -329,8 +329,6 @@ gcloud run services update workshop0 --region us-central1 --project ai-agent-boi
 | `WORKSHOP0_ADMIN_KEY` | **yes** | — | Facilitator access key for Admin Home |
 | `WORKSHOP0_BASE_URL` | no | derived from request | Absolute base for generated share links |
 | `WORKSHOP0_LOG_LEVEL` | no | `INFO` | Log level (structlog, JSON to stdout) |
-| `OPENROUTER_API_KEY` | no | — | AI help-desk (Phase 4, not yet built); absent = fully air-gapped |
-| `WORKSHOP0_AI_MODEL` | no | `anthropic/claude-sonnet-4-6` | OpenRouter model id |
 | `WORKSHOP0_AI_CONFIDENCE` | no | `0.75` | AI auto-answer confidence threshold |
 | `WORKSHOP0_GOOGLE_CLIENT_ID` | no (P11) | — | Google OAuth web client id; with the secret, enables trainer-network sign-in |
 | `WORKSHOP0_GOOGLE_CLIENT_SECRET` | no (P11) | — | Google OAuth client secret (Cloud Run: secret `workshop0-google-client-secret`) |

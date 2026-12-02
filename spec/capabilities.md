@@ -409,7 +409,7 @@ Admins link network trainers to a Workshop0 workshop as lead / co-facilitator / 
 | AI triage & auto-answer | 4 | Context-gathering → confidence-routed auto-answer/draft (see [agent.md](agent.md)) |
 | AI escalation & transparency | 4 | "Get a human" one-tap; AI badge; expandable exact-context view in the queue |
 | Cross-workshop learning corpus | 4 | FTS5 similarity over all past resolutions — replaces canned replies, improves with use |
-| AI spend & toggle & air-gap | 4 | Per-workshop cost from OpenRouter usage; per-workshop enable; keyless = zero AI chrome errors |
+| AI spend & toggle & air-gap | 4 | Per-workshop cost from router0 token usage; per-workshop enable; keyless = zero AI chrome errors |
 | Docker Compose packaging | 5 | One-container deploy, volume-backed SQLite, multi-stage build (local dev from Phase 7) |
 | CI/CD to GCP (VM) | 5 → removed 8 | GitHub Actions: tests on PR; image build + VM deploy on main; runbook. Superseded by the Cloud Run pipeline |
 | Stateless multi-instance serving | 7 | PostgreSQL storage; no in-process cache; `last_seen_at` throttle is a DB-side conditional UPDATE (≤1 effective touch per participant per 60 s across all instances); snapshots built per changed poll |

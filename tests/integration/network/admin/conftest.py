@@ -156,7 +156,7 @@ def spend_seed(client, admin_headers) -> SpendSeed:
                     workshop_id=workshop_id,
                     cv_document_id=cv_a.id,
                     purpose=purpose,
-                    model="openrouter/some-model",
+                    model="helpdesk/some-model",
                     prompt_tokens=prompt,
                     completion_tokens=completion,
                     cost_usd=Decimal(cost),

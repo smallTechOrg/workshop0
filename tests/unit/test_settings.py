@@ -60,8 +60,9 @@ def test_missing_admin_key_fails_startup_hard(monkeypatch):
         create_app()
 
 
-def test_missing_openrouter_key_is_never_an_error(monkeypatch):
-    monkeypatch.setenv("OPENROUTER_API_KEY", "")
+def test_missing_router0_key_is_never_an_error(monkeypatch):
+    monkeypatch.setenv("ROUTER0_API_KEY", "")
+    monkeypatch.setenv("ROUTER0_BASE_URL", "")
     import src.workshop0.config.settings as m
 
     m._settings = None

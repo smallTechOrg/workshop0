@@ -137,7 +137,7 @@ One request can accumulate answers (AI draft → AI answer → facilitator follo
 | answer_md | Text | not null | 1 | Markdown; rendered with code blocks |
 | draft | Boolean | not null, default false | 4 | true = AI draft awaiting facilitator review — never shown to the participant |
 | ai_confidence | Numeric(4,3) | nullable | 4 | Model-reported, post-guardrail (0–1) |
-| ai_model | String(120) | nullable | 4 | OpenRouter model id used |
+| ai_model | String(120) | nullable | 4 | Model id used (sent to router0) |
 | ai_context_json | Text | nullable | 4 | Exact context the AI used (see JSON shapes) — expandable in the queue |
 | created_at | DateTime | not null | 1 | |
 
@@ -204,7 +204,7 @@ Fields stay JSON (low query need; schema in JSON shapes below). Creating a works
 
 ## ai_usage (Phase 4)
 
-One row per OpenRouter call. Per-workshop spend = `SUM(cost_usd)`.
+One row per LLM call (router0). Per-workshop spend = `SUM(cost_usd)`.
 
 | Column | Type | Constraints | Notes |
 |---|---|---|---|
@@ -215,7 +215,7 @@ One row per OpenRouter call. Per-workshop spend = `SUM(cost_usd)`.
 | model | String(120) | not null | |
 | prompt_tokens | Integer | not null, default 0 | |
 | completion_tokens | Integer | not null, default 0 | |
-| cost_usd | Numeric(10,6) | not null, default 0 | From OpenRouter `usage.cost` (`usage: {include: true}`); 0 if unavailable, tokens still recorded |
+| cost_usd | Numeric(10,6) | not null, default 0 | Tokens × `ai/pricing.py`; 0 for an unpriced model, tokens still recorded (help-desk rows written before 2026-12 would have used OpenRouter `usage.cost`; none exist) |
 | latency_ms | Integer | not null, default 0 | |
 | created_at | DateTime | not null | |
 
@@ -461,7 +461,7 @@ id PK · token String(43) unique (`token_urlsafe(32)`) · email String(254) not 
 
 ### ai_usage — changes (same migration)
 
-`workshop_id` becomes **nullable**; add `cv_document_id` FK cv_document.id SET NULL null and `opportunity_id` FK opportunity.id SET NULL null (Phase 12 shortlist). New `purpose` values: `profile_draft` (Phase 11), `opportunity_draft` (Phase 11b; this needs the `0007` widening), `shortlist_rank` (Phase 12). Network spend = `SUM(cost_usd) WHERE workshop_id IS NULL`. For these network rows the provider is router0 (Anthropic direct for rows written before 2026-12; agent.md §Network AI): `model` holds the requested Claude model id (e.g. `claude-sonnet-5-5`), `prompt_tokens`/`completion_tokens` are the response's `usage.prompt_tokens`/`completion_tokens` (router0) or `usage.input_tokens`/`output_tokens` (Anthropic), and `cost_usd` = those tokens × the `ai/pricing.py` table (0 for an unpriced model) — the OpenRouter `usage.cost` rule above applies to help-desk rows only. No schema change follows from the provider choice.
+`workshop_id` becomes **nullable**; add `cv_document_id` FK cv_document.id SET NULL null and `opportunity_id` FK opportunity.id SET NULL null (Phase 12 shortlist). New `purpose` values: `profile_draft` (Phase 11), `opportunity_draft` (Phase 11b; this needs the `0007` widening), `shortlist_rank` (Phase 12). Network spend = `SUM(cost_usd) WHERE workshop_id IS NULL`. For these network rows the provider is router0 (Anthropic direct for rows written before 2026-12; agent.md §Network AI): `model` holds the requested Claude model id (e.g. `claude-sonnet-5-5`), `prompt_tokens`/`completion_tokens` are the response's `usage.prompt_tokens`/`completion_tokens` (router0) or `usage.input_tokens`/`output_tokens` (Anthropic), and `cost_usd` = those tokens × the `ai/pricing.py` table (0 for an unpriced model). No schema change follows from the provider choice.
 
 ## Phase 11b — migration `0007_partners_compensation` (`down_revision = "0006"`)
 

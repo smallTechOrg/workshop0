@@ -260,7 +260,7 @@ The participant poll's `broadcast` field activates with the same shape. Definiti
 
 | Endpoint | Auth | Body → Effect |
 |---|---|---|
-| `POST /api/f/{t}/ai` | token | `{"enabled": true|false}` → toggle; audit `ai.toggle`. When no `OPENROUTER_API_KEY` is configured, responds 200 with `{"enabled": false, "available": false}` — never an error (air-gapped) |
+| `POST /api/f/{t}/ai` | token | `{"enabled": true|false}` → toggle; audit `ai.toggle`. When router0 is not configured (`ROUTER0_API_KEY`/`ROUTER0_BASE_URL`), responds 200 with `{"enabled": false, "available": false}` — never an error (air-gapped) |
 | `GET /api/f/{t}/spend` | token | → `{"total_cost_usd": 0.4312, "call_count": 57, "prompt_tokens": 91234, "completion_tokens": 18022, "by_purpose": [{"purpose": "triage_answer", "cost_usd": 0.4312, "count": 57}]}` |
 | `POST /api/p/{token}/help/{id}/escalate` | token | `{}` → `escalated=true`, status → `open` (AI answers stay visible); bump version. Idempotent |
 

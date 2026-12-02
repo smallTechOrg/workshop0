@@ -6,11 +6,11 @@ name: Deploy (Cloud Run)
 #             no-traffic candidate revision, health-check it, route traffic to LATEST,
 #             health-check again; on any failure restore the previous revision.
 # No GCP keys are stored anywhere; the only GitHub secrets are the optional
-# OPENROUTER_API_KEY / ROUTER0_API_KEY used by the
+# ROUTER0_API_KEY used by the
 # guarded real-key tests (absent => those tests skip; the local gate forbids that).
 #
 # Runtime secrets (Secret Manager, created only by deploy/cloudrun/provision.sh):
-#   always:   workshop0-database-url, workshop0-openrouter-api-key, workshop0-admin-key
+#   always:   workshop0-database-url, workshop0-admin-key
 #   optional: workshop0-session-secret, workshop0-google-client-secret, and
 #             workshop0-router0-api-key (network AI via router0; also sets
 #             ROUTER0_BASE_URL from vars.WORKSHOP0_ROUTER0_BASE_URL, default
@@ -81,7 +81,6 @@ jobs:
       TEST_DATABASE_URL: postgresql+psycopg://postgres:postgres@localhost:5432/workshop0_test
       WORKSHOP0_ADMIN_KEY: ci-admin-key-0123456789
       # Real-key tests are guarded: they skip when these secrets are absent.
-      OPENROUTER_API_KEY: ${{ secrets.OPENROUTER_API_KEY }}
       ROUTER0_API_KEY: ${{ secrets.ROUTER0_API_KEY }}
       ROUTER0_BASE_URL: ${{ secrets.ROUTER0_API_KEY != '' && 'https://api.router0.smalltech.in' || '' }}
       # Phase-11 gate env (test values only; the session secret is generated per run).
@@ -216,7 +215,7 @@ jobs:
                   --filter='state=ENABLED' --limit=1 --format='value(name)' 2>/dev/null || true)"
             [ -n "$v" ]
           }
-          SECRETS="DATABASE_URL=workshop0-database-url:latest,OPENROUTER_API_KEY=workshop0-openrouter-api-key:latest,WORKSHOP0_ADMIN_KEY=workshop0-admin-key:latest"
+          SECRETS="DATABASE_URL=workshop0-database-url:latest,WORKSHOP0_ADMIN_KEY=workshop0-admin-key:latest"
 
           SESSION=false
           if has_enabled workshop0-session-secret; then
@@ -275,7 +274,7 @@ jobs:
             --cpu 1 --memory 512Mi \
             --network=default --subnet=default --vpc-egress=private-ranges-only \
             --set-env-vars WORKSHOP0_MIGRATE_ON_BOOT=0 \
-            --set-secrets "DATABASE_URL=workshop0-database-url:latest,OPENROUTER_API_KEY=workshop0-openrouter-api-key:latest,WORKSHOP0_ADMIN_KEY=workshop0-admin-key:latest"
+            --set-secrets "DATABASE_URL=workshop0-database-url:latest,WORKSHOP0_ADMIN_KEY=workshop0-admin-key:latest"
 
       - name: Run migrations (before any traffic reaches the new revision)
         run: gcloud run jobs execute workshop0-migrate --region "$REGION" --wait
