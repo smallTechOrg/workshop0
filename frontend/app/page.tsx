@@ -313,7 +313,7 @@ export default function LandingPage() {
             </span>
             Workshop0
             <a
-              href="https://smalltech.in"
+              href="https://smalltech.in/?utm_source=st-workshop0"
               rel="noopener noreferrer"
               className="ml-1 flex items-center gap-1.5 rounded-full border border-stone-300 py-0.5 pl-1.5 pr-2.5 text-xs font-medium text-stone-500 transition-colors hover:border-stone-400 hover:text-stone-800"
             >
@@ -755,7 +755,7 @@ export default function LandingPage() {
               Opportunities for trainers
             </a>
             <a
-              href="https://smalltech.in"
+              href="https://smalltech.in/?utm_source=st-workshop0"
               rel="noopener noreferrer"
               className="group flex items-center gap-2 hover:text-stone-900"
             >
